@@ -1,10 +1,7 @@
 package com.xaytag.app.ui
 
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -21,10 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -74,33 +67,6 @@ fun DayView(model: CalendarModel) {
     if (pick) PickDate(model.day, "Go", { pick = false }) { model.day = it }
 }
 
-/** Herunterziehen geht nur zurück zum Monat, wenn der Finger schon ganz oben ansetzt. Sonst würde man beim Scrollen hinausfallen. */
-@Composable
-private fun Modifier.pullOut(scroll: ScrollState, onOut: () -> Unit): Modifier {
-    val out by rememberUpdatedState(onOut)
-    val far = with(LocalDensity.current) { 64.dp.toPx() }
-    val pull = remember(scroll) {
-        object : NestedScrollConnection {
-            var armed = false
-            var sum = 0f
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (armed && source == NestedScrollSource.UserInput) {
-                    if (available.y <= 0f) sum = 0f else sum += available.y
-                    if (sum > far) { armed = false; out() }
-                }
-                return Offset.Zero
-            }
-        }
-    }
-    return pointerInput(pull) {
-        awaitEachGesture {
-            awaitFirstDown(false, PointerEventPass.Initial)
-            pull.armed = scroll.value == 0
-            pull.sum = 0f
-        }
-    }.nestedScroll(pull)
-}
-
 @Composable
 private fun DayPage(model: CalendarModel, day: LocalDate) {
     val agenda = model.agenda
@@ -117,10 +83,10 @@ private fun DayPage(model: CalendarModel, day: LocalDate) {
     val today = day == model.today
     val scroll = rememberScrollState(if (today && model.now.hour >= 15) with(density) { ((model.now.hour - 2 - from) * HOUR).dp.roundToPx() } else 0)
     val hits = remember { Hits<String>() }
-    val keys = list.filter { it.item != null }.map { it.key }
+    val keys = list.filter { it.pickable }.map { it.key }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp).clip(RoundedCornerShape(22.dp, 22.dp, 0.dp, 0.dp)).background(colors.surfaceContainerLow)) {
         Column(Modifier.fillMaxSize().hitRoot(hits).dragSelect(scroll, keys, model.selected, hits::find, model::select).pullOut(scroll) { model.zoom(View.MONTH) }.verticalScroll(scroll)) {
-            top.forEach { e -> EntryRow(model, e, day, Modifier.hit(hits, e.key.takeIf { e.item != null }), 8) }
+            top.forEach { e -> EntryRow(model, e, day, Modifier.hit(hits, e.key.takeIf { e.pickable }), 8) }
             if (top.isNotEmpty()) HorizontalDivider(color = colors.outlineVariant)
             if (from > 0) Text(
                 "Earlier hours", Modifier.fillMaxWidth().clickable { early = true }.padding(16.dp, 10.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
@@ -142,7 +108,7 @@ private fun DayPage(model: CalendarModel, day: LocalDate) {
                     val (col, of) = spots[i]
                     val a = minute(e, false)
                     val b = maxOf(minute(e, true), a + 30)
-                    Block(model, e, day, b - a, of, Modifier.offset(left + 2.dp + wide / of * col, ((a - from * 60) * HOUR / 60f).dp + 1.dp).size(wide / of - 2.dp, ((b - a) * HOUR / 60f).dp - 2.dp).hit(hits, e.key))
+                    Block(model, e, day, b - a, of, Modifier.offset(left + 2.dp + wide / of * col, ((a - from * 60) * HOUR / 60f).dp + 1.dp).size(wide / of - 2.dp, ((b - a) * HOUR / 60f).dp - 2.dp).hit(hits, e.key.takeIf { e.pickable }))
                 }
                 if (today && model.now.hour >= from) {
                     val y = ((model.now.hour - from) * HOUR + model.now.minute * HOUR / 60f).dp
@@ -161,7 +127,7 @@ private fun DayPage(model: CalendarModel, day: LocalDate) {
 private fun Block(model: CalendarModel, e: Entry, day: LocalDate, minutes: Int, of: Int, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier.clip(RoundedCornerShape(if (minutes < 45) 9.dp else 13.dp)).background(rowColor(model, e, colors.surfaceContainerHighest)).selectable({ model.tap(e) }) { model.select(model.selected + e.key) }
+        modifier.clip(RoundedCornerShape(if (minutes < 45) 9.dp else 13.dp)).background(rowColor(model, e, colors.surfaceContainerHighest)).selectable({ model.tap(e) }) { if (e.pickable) model.select(model.selected + e.key) }
             .semantics { selected = e.key in model.selected }.padding(9.dp, if (minutes < 45) 3.dp else 6.dp),
     ) {
         Box(Modifier.width(4.dp).height(if (minutes < 55) 18.dp else 34.dp).background(accent(model, e.color), RoundedCornerShape(2.dp)))

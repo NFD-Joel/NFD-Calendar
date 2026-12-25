@@ -1,5 +1,6 @@
 package com.xaytag.app.ui
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -20,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.xaytag.app.BuildConfig
 import com.xaytag.app.R
 import com.xaytag.app.core.*
+import com.xaytag.app.data.Contacts
 import com.xaytag.app.data.plural
 
 private enum class Pref { START, WEEK, COUNTRY, TIMED, DAY, TRASH }
@@ -34,6 +37,10 @@ fun SettingsScreen(model: CalendarModel) {
     val store = model.store
     val colors = MaterialTheme.colorScheme
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) store.chooseBackup(it) }
+    val context = LocalContext.current
+    val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) store.readContacts(true) else model.message = Message("Allow contacts in Android's app settings first") }
+    var password by remember { mutableStateOf(false) }
+    var noPassword by remember { mutableStateOf(false) }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) model.import(it) }
     var pick by remember { mutableStateOf<Pref?>(null) }
     var stop by remember { mutableStateOf(false) }
@@ -59,7 +66,10 @@ fun SettingsScreen(model: CalendarModel) {
             item { SectionTitle("Content") }
             item {
                 Card {
-                    Line(R.drawable.agenda, "Calendars", "Names, colors, and switches for tasks, birthdays and holidays", onClick = { model.open(Screen.Calendars) })
+                    Line(R.drawable.agenda, "Calendars", "Names, colors, and switches for tasks, birthdays, holidays and timetable", onClick = { model.open(Screen.Calendars) })
+                    if (store.free.timetable) Line(R.drawable.day, "Timetable", "Fixed lessons and work hours, with breaks", onClick = { model.open(Screen.Timetable) })
+                    val contacts = { on: Boolean -> if (!on || Contacts.allowed(context)) store.readContacts(on) else askContacts.launch(Manifest.permission.READ_CONTACTS) }
+                    Line(R.drawable.cake, "Birthdays from contacts", if (store.useContacts && Contacts.allowed(context)) "${plural(store.contacts.size, "birthday")} found. Only read, never copied." else "Off", Modifier.toggleable(store.useContacts, role = Role.Switch, onValueChange = contacts)) { Switch(store.useContacts, null, Modifier.padding(start = 12.dp)) }
                     Line(R.drawable.flag, "Holidays", COUNTRIES.firstOrNull { it.first == store.country }?.second ?: "Off", onClick = { pick = Pref.COUNTRY })
                     if (store.holidayChanges.isNotEmpty()) Line(null, "Reset changed holidays", "${plural(store.holidayChanges.size, "holiday")} moved or hidden", onClick = {
                         val before = store.holidayChanges
@@ -89,7 +99,11 @@ fun SettingsScreen(model: CalendarModel) {
                         Line(null, "Back up now", "Also happens every time you leave the app after a change", onClick = { store.backup(true) })
                         Line(null, "Turn off backup", onClick = { stop = true })
                     }
-                    Line(R.drawable.restore, "Restore or import", "Any .ics calendar file, also from another app", onClick = { open { file.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "text/plain")) } })
+                    val locked = store.all.orEmpty().count { it.locked && it.trashed == null }
+                    Line(R.drawable.lock, "Password for locked events", if (store.secret != null) "Set. Locked events are saved encrypted." else if (locked > 0) "Not set. $locked locked, not in the backup." else "Not set. Locked events stay out of the backup.", onClick = { password = true }) {
+                        if (store.secret != null) TextButton({ noPassword = true }) { Text("Remove") }
+                    }
+                    Line(R.drawable.restore, "Restore or import", "Any .ics calendar file, also from another app, or your .nfdlock file", onClick = { open { file.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "text/plain")) } })
                 }
             }
             item { Text("One .ics file per day, the last 14 are kept. Copy the folder to a computer now and then, because it is on the same phone.", Modifier.padding(8.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
@@ -109,6 +123,11 @@ fun SettingsScreen(model: CalendarModel) {
         Pref.TRASH -> Choice("Empty trash", listOf(7, 30, 90, 0).map { it to if (it == 0) "Never" else "After $it days" }, store.trashDays, done, store::keepTrash)
         null -> {}
     }
+    if (password) PasswordDialog(
+        if (store.secret == null) "Set a password" else "Change the password",
+        "Locked events are saved encrypted with it. Write it down: without it they can't be restored from the backup. On this phone you keep using your fingerprint or PIN.", "Save", true, { password = false },
+    ) { p -> store.setPassword(p); model.message = Message("Password saved"); null }
+    if (noPassword) ConfirmDialog("Remove password?", "Locked events are no longer in the backup. They stay on this phone.", "Remove", true, { noPassword = false }) { store.removePassword() }
     if (stop) ConfirmDialog("Turn off backup?", "The files already in the folder stay there.", "Turn off", onDismiss = { stop = false }) { store.chooseBackup(null) }
 }
 
@@ -125,7 +144,7 @@ fun CalendarsScreen(model: CalendarModel) {
                 item(name) { SectionTitle(name) }
                 items(list, { it.id }) { c ->
                     Card(Modifier.padding(bottom = 8.dp)) {
-                        Line(null, c.name, null, stroke = accent(model, c.color), onClick = if (c.id == TASKS) null else { { edit = c } }) {
+                        Line(null, c.name, null, stroke = accent(model, c.color), onClick = if (c.id == TASKS || c.id == TIMETABLE) null else { { edit = c } }) {
                             Switch(c.shown, { replace(c.copy(shown = it)) }, Modifier.semantics { contentDescription = "Show ${c.name}" })
                         }
                     }

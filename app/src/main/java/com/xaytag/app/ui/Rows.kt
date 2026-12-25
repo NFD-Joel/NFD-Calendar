@@ -32,15 +32,16 @@ fun subText(model: CalendarModel, e: Entry, on: LocalDate): String {
     val context = LocalContext.current
     val item = e.item ?: return "Holiday, " + (COUNTRIES.firstOrNull { it.first == e.holiday!!.country }?.second ?: "")
     return when (item.kind) {
-        Kind.BIRTHDAY -> "Birthday" + (e.age?.let { ", turns $it" } ?: "")
-        Kind.TASK -> if (e.late) "Since ${dayText(e.day, model.today)}" else item.place
-        Kind.EVENT -> {
+        Kind.BIRTHDAY -> "Birthday" + (e.age?.takeIf { !item.locked }?.let { ", turns $it" } ?: "") + if (item.contact) ", from contacts" else ""
+        Kind.TASK -> if (e.late) "Since ${dayText(e.day, model.today)}" else if (item.locked) "" else item.place
+        Kind.BREAK -> if (e.lastDay > on) "No timetable until ${shortDay(e.lastDay)}" else "No timetable"
+        Kind.EVENT, Kind.LESSON -> {
             val until = when {
                 e.allDay || e.lastDay > on -> if (e.lastDay > on) "until ${shortDay(e.lastDay)}" else null
                 e.end > e.start -> "until ${clock(context, e.end)}"
                 else -> null
             }
-            listOfNotNull(model.store.calendars.firstOrNull { it.id == item.calendar }?.name, item.place.takeIf { it.isNotBlank() }, until).joinToString(", ")
+            listOfNotNull(model.store.calendars.firstOrNull { it.id == item.calendar }?.name, item.place.takeIf { it.isNotBlank() && !item.locked }, until).joinToString(", ")
         }
     }
 }
@@ -56,7 +57,7 @@ fun EntryRow(model: CalendarModel, e: Entry, on: LocalDate, modifier: Modifier =
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier.fillMaxWidth().background(rowColor(model, e, colors.surfaceContainerLow)).selectable({ model.tap(e) }) { if (e.item != null) model.select(model.selected + e.key) }
+        modifier.fillMaxWidth().background(rowColor(model, e, colors.surfaceContainerLow)).selectable({ model.tap(e) }) { if (e.pickable) model.select(model.selected + e.key) }
             .semantics { selected = e.key in model.selected }.padding(16.dp, pad.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -65,7 +66,7 @@ fun EntryRow(model: CalendarModel, e: Entry, on: LocalDate, modifier: Modifier =
                 Modifier.offset((-8).dp).size(40.dp).clip(RoundedCornerShape(12.dp)).clickable { model.check(e) }.semantics { contentDescription = if (e.done) "Done: ${e.title}" else "Mark ${e.title} as done" }, Alignment.Center,
             ) { CheckBox(e.done) }
             else {
-                Text(if (e.allDay) "All day" else clock(context, if (e.day < on) on.atStartOfDay() else e.start), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(if (e.allDay) "All day" else clock(context, if (e.day < on) on.atStartOfDay() else e.start), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 Stroke(accent(model, e.color), Modifier.padding(top = 5.dp))
             }
         }

@@ -36,7 +36,7 @@ fun ListView(model: CalendarModel) {
         val out = ArrayList<Part>()
         var month = YearMonth.from(today)
         // Mehrtägiges steht nur am ersten Tag, sonst wäre die Liste während der Ferien voll davon.
-        for ((d, list) in agenda.range(today, today.plusYears(1), once = true)) {
+        for ((d, list) in agenda.range(today, today.plusYears(1), once = true, lessons = false)) {
             if (YearMonth.from(d) != month) { month = YearMonth.from(d); out += Part.Month(month) }
             out += Part.Day(d, list)
         }
@@ -44,7 +44,7 @@ fun ListView(model: CalendarModel) {
     } }
     val state = rememberLazyListState()
     val hits = remember { Hits<String>() }
-    val keys = remember(parts) { parts.orEmpty().filterIsInstance<Part.Day>().flatMap { p -> p.list.filter { it.item != null }.map { it.key } } }
+    val keys = remember(parts) { parts.orEmpty().filterIsInstance<Part.Day>().flatMap { p -> p.list.filter { it.pickable }.map { it.key } } }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
         Header("Upcoming", "From today, ${dayText(today)}") { HeaderButtons(model, false) }
@@ -65,7 +65,7 @@ fun ListView(model: CalendarModel) {
                             }
                         }
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(colors.surfaceContainerLow).padding(vertical = 3.dp)) {
-                            p.list.forEach { e -> EntryRow(model, e, p.day, Modifier.hit(hits, e.key.takeIf { e.item != null }), 8) }
+                            p.list.forEach { e -> EntryRow(model, e, p.day, Modifier.hit(hits, e.key.takeIf { e.pickable }), 8) }
                         }
                     }
                 }

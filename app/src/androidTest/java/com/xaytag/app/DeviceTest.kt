@@ -4,7 +4,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Point
-import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -57,7 +56,7 @@ class DeviceTest {
         main {
             app.store.deleteForever(app.store.all!!.map { it.id })
             app.store.saveCalendars(FIRST_CALENDARS)
-            app.store.startWith("month"); app.store.showAccents(true); app.store.chooseCountry("PY"); app.store.saveHolidays(emptyMap()); app.store.startWeek(1); app.store.remindDefault(10, -1)
+            app.store.startWith("month"); app.store.showAccents(true); app.store.chooseCountry("PY"); app.store.saveHolidays(emptyMap()); app.store.startWeek(1); app.store.remindDefault(10, -1); app.store.readContacts(false)
         }
     }
 
@@ -191,7 +190,8 @@ class DeviceTest {
         waitFor("nicht gelöscht") { items().all { it.trashed != null } }
         tap("Undo")
         waitFor("nicht zurück") { items().all { it.trashed == null } }
-        tap("List")
+        // Während der Umblende stehen beide Ansichten da
+        tap("List"); Thread.sleep(800)
         drag(obj("One").visibleCenter, obj("Two").visibleCenter)
         obj("2 selected")
         tap("2 selected"); obj("Year")
@@ -255,10 +255,10 @@ class DeviceTest {
         val before = items().map { it.copy(rev = 0) }
         val f = File(context.cacheDir, "x.ics").apply { writeText(main { toIcs(app.store.all!!, app.store.calendars) }) }
         main { app.store.deleteForever(app.store.all!!.map { it.id }) }
-        val text = runBlocking { withContext(Dispatchers.Main) { app.store.import(Uri.fromFile(f)) } }
+        val text = runBlocking { withContext(Dispatchers.Main) { app.store.import(f.readBytes()) } }
         assertEquals("3 entries imported", text)
         assertEquals(before.map { it.copy(created = it.created / 1000 * 1000, modified = it.modified / 1000 * 1000) }, items().map { it.copy(rev = 0) })
-        assertEquals("Nothing new in this file", runBlocking { withContext(Dispatchers.Main) { app.store.import(Uri.fromFile(f)) } })
+        assertEquals("Nothing new in this file", runBlocking { withContext(Dispatchers.Main) { app.store.import(f.readBytes()) } })
         // Steht es auch wirklich so in der Datenbank?
         runBlocking { withContext(Dispatchers.Main) { app.store.flush() } }
         assertEquals(items().toSet(), com.xaytag.app.data.Database(context).items().toSet())
@@ -281,6 +281,155 @@ class DeviceTest {
             tap("Day"); swipe(.5, .5, .5, .9); if (find("Year") != null) tap("Day"); shot("03-day-$mode")
             tap("List"); shot("04-list-$mode")
             if (mode != "grey") { tap("Test motor 3"); shot("05-event-$mode"); tap("Edit"); shot("06-edit-$mode"); device.pressBack(); device.pressBack() }
+        }
+    }
+
+    /** Auch ein kurzes, schnelles Wischen und erst nach dem Hochscrollen. */
+    @Test fun pullDownInDay() {
+        launch(); tap("Day"); obj("Earlier hours")
+        val w = device.displayWidth / 2; val h = device.displayHeight
+        // Langsam, damit es nicht nachrollt
+        device.swipe(w, (h * .7).toInt(), w, (h * .5).toInt(), 80); device.waitForIdle(); gone("Earlier hours")
+        // Eine lange Bewegung scrollt nur nach oben
+        device.swipe(w, (h * .4).toInt(), w, (h * .85).toInt(), 40); device.waitForIdle(); Thread.sleep(900)
+        obj("Earlier hours"); obj(weekday)
+        device.swipe(w, (h * .55).toInt(), w, (h * .62).toInt(), 4); device.waitForIdle()
+        gone("Earlier hours"); obj(month)
+    }
+
+    @Test fun yearScrolls() {
+        launch(); tap("Year"); obj(today.year.toString())
+        swipe(.5, .7, .5, .3); obj("${today.year + 1}")
+        swipe(.5, .3, .5, .7); obj("${today.year}")
+        swipe(.15, .5, .85, .5); obj("${today.year - 1}")
+    }
+
+    @Test fun timetable() {
+        launch(); tap("Menu"); tap("Timetable"); tap("Lesson")
+        device.wait(androidx.test.uiautomator.Until.findObject(By.clazz("android.widget.EditText")), 8000)
+        inst.sendStringSync("Maths"); device.waitForIdle()
+        for (w in java.time.DayOfWeek.entries.drop(1)) tap(w.getDisplayName(TextStyle.FULL, Locale.ENGLISH))
+        shot("40-lesson")
+        tap("Save")
+        waitFor("nicht gespeichert") { items().size == 7 }
+        main { app.store.put(app.store.all!!.map { if (it.start.dayOfWeek.value % 2 == 1) it.copy(place = "Room 4", calendar = "work") else it }) }
+        put(Item(newId(), Kind.BREAK, "Winter break", today.plusDays(3).atStartOfDay(), today.plusDays(5).atStartOfDay()).clean())
+        shot("41-timetable")
+        device.pressBack()
+        // Heute ist im Test vielleicht ein Feiertag, deshalb ohne
+        main { app.store.chooseCountry("") }
+        obj("Maths"); shot("42-month-lesson")
+        assertTrue(main { Agenda(app.store.all!!, app.store.calendars, today, "", emptyMap()).marks(today, today.plusDays(6)).isEmpty() })
+        tap("List"); obj("Winter break"); gone("Maths")
+    }
+
+    @Test fun contacts() {
+        fun sh(c: String) = device.executeShellCommand(c)
+        sh("pm grant ${context.packageName} android.permission.READ_CONTACTS")
+        sh("content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:")
+        val id = Regex("_id=(\\d+)").findAll(sh("content query --uri content://com.android.contacts/raw_contacts --projection _id")).last().groupValues[1]
+        sh("content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$id --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:Ana")
+        val d = today.plusDays(1)
+        sh("content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$id --bind mimetype:s:vnd.android.cursor.item/contact_event --bind data1:s:${d.withYear(2000)} --bind data2:i:3")
+        main { app.store.readContacts(true) }
+        waitFor("kein Geburtstag") { main { app.store.contacts.isNotEmpty() } }
+        launch(); tap("List"); tap("Ana"); obj("Open contact"); obj("Turns ${d.year - 2000}"); shot("43-contact")
+        assertTrue(items().isEmpty())
+        // Selbst eingetragen: nicht doppelt
+        put(full("ana", d.withYear(2000), Kind.BIRTHDAY))
+        assertEquals(1, main { app.store.everything.size })
+        sh("content delete --uri content://com.android.contacts/raw_contacts/$id")
+    }
+
+    @Test fun locked() {
+        device.executeShellCommand("locksettings set-pin 1111")
+        try {
+            put(event("Private talk", today, 9, 10).copy(place = "Clinic"))
+            launch(); tap("Private talk"); tap("Lock"); pin()
+            waitFor("nicht gesperrt") { items().single().locked }
+            device.pressHome(); Thread.sleep(500); launch()
+            gone("Private talk"); obj("Locked event"); shot("44-locked")
+            main { app.store.accents } // Zustand laden
+            tap("Locked event"); pin(); obj("Private talk"); obj("Clinic")
+            tap("Unlock"); waitFor("nicht entsperrt") { !items().single().locked }
+        } finally {
+            device.executeShellCommand("locksettings clear --old 1111")
+        }
+    }
+
+    private fun pin() {
+        Thread.sleep(2500)
+        device.executeShellCommand("input text 1111"); Thread.sleep(400)
+        device.pressEnter(); Thread.sleep(1500)
+    }
+
+    @Test fun lockedImport() {
+        val i = event("Hidden", today, 9, 10).copy(locked = true, created = 1000, modified = 1000)
+        val data = Sealed.write(toIcs(listOf(i), FIRST_CALENDARS), Secret.create("password", 1000))
+        fun load(p: String?) = runBlocking { withContext(Dispatchers.Main) { app.store.import(data, p) } }
+        assertThrows(WrongPassword::class.java) { load("wrong") }
+        assertEquals("1 entry imported", load("password"))
+        assertTrue(items().single().locked)
+    }
+
+    /** Von Version 0.1 mit vorhandenen Terminen. */
+    @Test fun databaseFromFirstVersion() {
+        context.deleteDatabase("old.db")
+        context.openOrCreateDatabase("old.db", 0, null).use { db ->
+            db.execSQL("CREATE TABLE items (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, start TEXT NOT NULL, stop TEXT NOT NULL, allday INTEGER NOT NULL, calendar TEXT NOT NULL, place TEXT NOT NULL, notes TEXT NOT NULL, repeat TEXT NOT NULL, until TEXT, skip TEXT NOT NULL, remind TEXT NOT NULL, done TEXT NOT NULL, created INTEGER NOT NULL, modified INTEGER NOT NULL, trashed INTEGER, rev INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE calendars (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, shown INTEGER NOT NULL, place INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE gone (id TEXT PRIMARY KEY, time INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO items VALUES ('a','EVENT','Old','2026-12-25T10:00','2026-12-25T11:00',0,'personal','','','weekly',NULL,'','10','',1,2,NULL,3)")
+            db.version = 1
+        }
+        val i = com.xaytag.app.data.Database(context, "old.db").items().single()
+        assertEquals("Old", i.title); assertFalse(i.locked); assertEquals("weekly", i.repeat); assertEquals(3L, i.rev)
+    }
+
+    /** Beide Widgets in allen Größen, hell und dunkel. Nichts darf abgeschnitten sein. */
+    @Test fun widgets() {
+        val now = today.atTime(9, 30)
+        put(
+            full("Order bearings", today.minusDays(1), Kind.TASK), event("Test motor 3", today, 14, 16, "work").copy(place = "Hall 2"), event("Call supplier", today, 19, 20), event("Over", today, 7, 8), event("Return the drill", today.plusDays(1), 16, 17, "school"),
+            full("Trip", today.plusDays(4), last = today.plusDays(6)), full("Martin", today.plusDays(8).withYear(2003), Kind.BIRTHDAY), event("Report", today.plusDays(9), 9, 10, "work"), event("Club", today.plusDays(12), 18, 20).copy(locked = true),
+        )
+        val data = main { com.xaytag.app.data.Widgets.data(app.store, now) }
+        assertFalse(data.next.any { it.second.title == "Over" })
+        val few = com.xaytag.app.data.WidgetData(now, data.next.take(1), data.marks, data.calendars, true, 1)
+        val none = com.xaytag.app.data.WidgetData(now, emptyList(), emptyMap(), data.calendars, true, 1)
+        val den = context.resources.displayMetrics.density
+        val W = com.xaytag.app.data.Widgets
+        val sheets = listOf(
+            "upcoming" to listOf(Triple(374f, 96f, data), Triple(374f, 120f, data), Triple(374f, 160f, data), Triple(374f, 225f, data), Triple(374f, 225f, few), Triple(374f, 225f, none), Triple(374f, 310f, data)),
+            "month" to listOf(Triple(374f, 225f, data), Triple(374f, 225f, none), Triple(180f, 225f, data), Triple(374f, 460f, data)),
+        )
+        for (night in listOf(false, true)) for ((name, cases) in sheets) {
+            val themed = context.createConfigurationContext(android.content.res.Configuration(context.resources.configuration).apply { uiMode = if (night) android.content.res.Configuration.UI_MODE_NIGHT_YES else android.content.res.Configuration.UI_MODE_NIGHT_NO })
+            val all = android.graphics.Bitmap.createBitmap((398 * den).toInt(), (cases.sumOf { it.second.toDouble() + 12 } * den + 12 * den).toInt(), android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(all).apply { drawColor(0xFF6E8796.toInt()) }
+            var y = 12 * den
+            main {
+                for ((w, h, d) in cases) {
+                    val size = android.util.SizeF(w, h)
+                    val v = (if (name == "month") W.month(context, d, size) else W.upcoming(context, d, size)).apply(themed, android.widget.FrameLayout(themed))
+                    val pw = (w * den).toInt(); val ph = (h * den).toInt()
+                    // setIcon lädt das Bild erst beim Anzeigen, das reicht hier
+                    v.measure(android.view.View.MeasureSpec.makeMeasureSpec(pw, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(ph, android.view.View.MeasureSpec.EXACTLY))
+                    v.layout(0, 0, pw, ph)
+                    v.findViewById<android.view.ViewGroup>(R.id.rows)?.let { rows ->
+                        for (i in 0 until rows.childCount) {
+                            val row = rows.getChildAt(i)
+                            assertTrue("$name $h Zeile $i: ${row.bottom} > ${rows.height}", row.bottom <= rows.height + den)
+                            val text = row.findViewById<android.widget.TextView>(R.id.name)
+                            assertTrue("$name $h Text $i", text.height >= text.layout.height && row.height + den >= (text.parent as android.view.View).height.coerceAtLeast(text.height))
+                            row.findViewById<android.widget.TextView>(R.id.sub)?.takeIf { it.visibility == android.view.View.VISIBLE }?.let { s -> assertTrue("$name $h Unterzeile $i", s.height >= s.layout.height && (s.parent as android.view.View).bottom <= row.height) }
+                        }
+                    }
+                    canvas.save(); canvas.translate(12 * den, y); v.draw(canvas); canvas.restore()
+                    y += ph + 12 * den
+                }
+            }
+            File(shots, "50-widget-$name-${if (night) "dark" else "light"}.png").outputStream().use { all.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 }

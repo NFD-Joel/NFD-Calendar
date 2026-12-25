@@ -57,13 +57,14 @@ class Reminders(private val context: Context, private val store: Store) {
 
     /** Nach jeder Änderung: Wecker neu stellen, Gelöschtes und Erledigtes aus der Leiste nehmen. */
     fun plan() {
-        val all = store.all ?: return
+        if (store.all == null) return
+        val all = store.everything
         center.activeNotifications.filter { it.id == ID && find(it.tag.orEmpty()) == null }.forEach { center.cancel(it.tag, ID) }
         val snoozed = prefs.all.filterKeys { it.startsWith("snooze:") }
         val gone = snoozed.keys.filter { find(it.substringAfter(':')) == null }
         if (gone.isNotEmpty()) prefs.edit { gone.forEach(::remove) }
         val now = System.currentTimeMillis()
-        val next = listOfNotNull(nextAlarm(all, local(now))?.let(::ms), (snoozed - gone.toSet()).values.mapNotNull { it as? Long }.minOrNull()).minOrNull()
+        val next = listOfNotNull(nextAlarm(all, local(now), store.free::drops)?.let(::ms), (snoozed - gone.toSet()).values.mapNotNull { it as? Long }.minOrNull()).minOrNull()
         if (next == planned) return
         planned = next
         val intent = PendingIntent.getBroadcast(context, 0, Intent(context, ReminderReceiver::class.java).setAction(CHECK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -74,11 +75,12 @@ class Reminders(private val context: Context, private val store: Store) {
 
     /** Zeigt alles, was fällig ist, auch was ein ausgeschaltetes Handy verpasst hat. */
     fun fire() {
-        val all = store.all ?: return
+        if (store.all == null) return
+        val all = store.everything
         val now = System.currentTimeMillis()
         val last = prefs.getLong("last", now).coerceIn(now - DAY_MS, now)
         val today = local(now)
-        for (a in dueAlarms(all, local(last), today)) {
+        for (a in dueAlarms(all, local(last), today, store.free::drops)) {
             // Erst danach angelegt oder geändert: Das hat der Nutzer gerade selbst gesehen.
             if (ms(a.time) < a.item.modified) continue
             val e = occurrence(a.item, a.day)
@@ -102,12 +104,12 @@ class Reminders(private val context: Context, private val store: Store) {
         val open = PendingIntent.getActivity(context, 0, Intent(context, AppActivity::class.java).setAction(OPEN).setData(data), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val e = occurrence(item, day)
         val what = if (item.kind == Kind.BIRTHDAY) "Birthday" + (e.age?.let { ", turns $it" } ?: "") else null
-        val text = listOfNotNull(what, whenText(context, e), item.place.takeIf { it.isNotBlank() }).joinToString(" · ")
+        val text = listOfNotNull(what, whenText(context, e), item.place.takeIf { it.isNotBlank() && !item.locked }).joinToString(" · ")
         val public = Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.bell).setContentTitle("Reminder").build()
         runCatching {
             center.notify(
                 key, ID,
-                Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.bell).setContentTitle(item.heading).setContentText(text)
+                Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.bell).setContentTitle(item.open).setContentText(text)
                     .setCategory(Notification.CATEGORY_REMINDER).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
                     .setContentIntent(open).setAutoCancel(true).setShowWhen(true)
                     .apply { if (item.kind == Kind.TASK) addAction(button("Done", DONE)) }.addAction(button("In 10 minutes", LATER)).build(),
@@ -150,9 +152,11 @@ class ReminderReceiver : BroadcastReceiver() {
                     when (intent.action) {
                         Reminders.DONE -> key?.let(app.reminders::done)
                         Reminders.LATER -> key?.let(app.reminders::later)
-                        else -> app.reminders.fire()
+                        Widgets.TICK -> {}
+                        else -> { app.store.loadContacts(); app.reminders.fire() }
                     }
                     app.store.flush()
+                    Widgets.draw(app)
                 }
             } finally {
                 pending.finish()

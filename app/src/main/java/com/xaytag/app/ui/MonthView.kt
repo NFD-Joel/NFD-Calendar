@@ -93,10 +93,10 @@ private fun MonthPage(model: CalendarModel, numbers: Numbers, month: YearMonth) 
         if (list.isEmpty()) Text("Nothing planned", Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.bodyMedium)
         else {
             val hits = remember(day) { Hits<String>() }
-            val keys = list.filter { it.item != null }.map { it.key }
+            val keys = list.filter { it.pickable }.map { it.key }
             Fitting(
                 list, Modifier.weight(1f).hitRoot(hits).dragSelect(rememberScrollState(), keys, model.selected, hits::find, model::select),
-                { e -> EntryRow(model, e, day, Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(18.dp)).hit(hits, e.key.takeIf { e.item != null })) },
+                { e -> EntryRow(model, e, day, Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(18.dp)).hit(hits, e.key.takeIf { e.pickable })) },
             ) { more ->
                 Text(
                     "$more more", Modifier.clip(RoundedCornerShape(12.dp)).clickable { model.zoom(View.DAY) }.padding(12.dp, 8.dp),

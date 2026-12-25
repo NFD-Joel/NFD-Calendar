@@ -194,4 +194,47 @@ class CalendarTest {
         assertEquals("Club", cals.last().name); assertEquals(cals.last().id, items[0].calendar); assertEquals(PERSONAL, items[2].calendar)
         assertThrows(IllegalArgumentException::class.java) { fromIcs("hello", ZoneId.of("UTC"), 0) }
     }
+
+    private fun lesson(title: String, first: String, until: String? = null) = Item(title, Kind.LESSON, title, t(first), t(first).plusHours(1), calendar = "school", until = until?.let(::d)).clean()
+
+    @Test fun timetable() {
+        val l = lesson("Maths", "2027-05-01T07:00", "2027-06-30")
+        assertEquals("weekly", l.repeat)
+        val a = l.onWeekday(java.time.DayOfWeek.FRIDAY, d("2027-05-03"), d("2027-06-30"))
+        assertEquals(d("2027-05-07"), a.day); assertEquals(d("2027-05-07") to d("2027-06-30"), term(listOf(a, a.onWeekday(java.time.DayOfWeek.MONDAY, d("2027-05-10"), d("2027-06-30")))))
+        val off = Item("b", Kind.BREAK, "Winter", t("2027-06-01T00:00"), t("2027-06-12T00:00")).clean()
+        assertTrue(off.allDay); assertEquals(TIMETABLE, off.calendar); assertEquals(d("2027-06-12"), off.end.toLocalDate())
+        fun days(g: Agenda) = g.range(d("2027-05-01"), d("2027-07-31")).filter { (_, e) -> e.any { it.lesson } }.keys.map { it.toString() }
+        // Der 14. Mai ist in Paraguay frei, am 4. und 11. Juni sind Ferien
+        assertEquals(listOf("2027-05-07", "2027-05-21", "2027-05-28", "2027-06-18", "2027-06-25"), days(agenda(a, off, country = "PY")))
+        assertTrue("2027-05-14" in days(agenda(a, off)))
+        val hidden = FIRST_CALENDARS.map { if (it.id == TIMETABLE) it.copy(shown = false) else it }
+        assertTrue(days(agenda(a, cals = hidden)).isEmpty())
+        // Keine Striche, nicht in der Liste
+        assertTrue(agenda(a, off).marks(d("2027-05-01"), d("2027-07-31")).isEmpty())
+        assertTrue(agenda(a).range(d("2027-05-01"), d("2027-07-31"), once = true, lessons = false).isEmpty())
+        // Einzeln verschoben wird sie ein normaler Termin
+        val moved = edit(a, d("2027-05-21"), a.copy(start = t("2027-05-22T07:00"), end = t("2027-05-22T08:00")), Scope.ONE)
+        assertEquals(Kind.EVENT, moved[1].kind); assertEquals(setOf(d("2027-05-21")), moved[0].skip); assertEquals(Kind.LESSON, moved[0].kind)
+        val free = FreeDays(listOf(off), FIRST_CALENDARS, "PY", emptyMap())
+        assertEquals(t("2027-05-21T06:50"), nextAlarm(listOf(a.copy(remind = listOf(10))), t("2027-05-07T07:00"), free::drops))
+    }
+
+    @Test fun lockedBackup() {
+        val i = event("Secret", "2027-01-12T14:00", "2027-01-12T15:00").copy(locked = true, created = 1000, modified = 1000)
+        assertEquals("Locked event", i.open); assertEquals("Locked event", occurrence(i, i.day).title)
+        val s = Secret.create("p\u00e4ssword", 1000)
+        val data = Sealed.write(toIcs(listOf(i), FIRST_CALENDARS), s)
+        assertTrue(Sealed.matches(data)); assertFalse(String(data, Charsets.ISO_8859_1).contains("Secret"))
+        val (n, salt) = Sealed.head(data)
+        assertEquals(listOf(i), fromIcs(Sealed.read(data, Secret.of("pa\u0308ssword", n, salt)), ZoneId.of("UTC"), 0).items)
+        assertThrows(WrongPassword::class.java) { Sealed.read(data, Secret.of("x", n, salt)) }
+        for (at in listOf(9, 40, 70, data.size - 1)) assertThrows(java.io.IOException::class.java) { Sealed.read(data.clone().also { it[at] = (it[at] + 1).toByte() }, s) }
+        assertFalse(Sealed.matches("BEGIN:VCALENDAR".toByteArray()))
+    }
+
+    @Test fun lessonsInBackup() {
+        val list = listOf(lesson("Maths", "2027-05-03T07:00", "2027-06-30").copy(created = 1000, modified = 1000, remind = listOf(10)), Item("b", Kind.BREAK, "Winter", t("2027-06-01T00:00"), t("2027-06-12T00:00"), created = 1000, modified = 1000).clean())
+        assertEquals(list, fromIcs(toIcs(list, FIRST_CALENDARS), ZoneId.of("UTC"), 0).items)
+    }
 }

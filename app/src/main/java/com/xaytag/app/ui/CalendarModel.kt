@@ -1,5 +1,6 @@
 package com.xaytag.app.ui
 
+import android.app.Activity
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.*
@@ -7,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.xaytag.app.App
 import com.xaytag.app.core.*
+import com.xaytag.app.data.Unlock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
@@ -26,9 +28,15 @@ sealed interface Screen {
     data object Trash : Screen
     data object Settings : Screen
     data object Calendars : Screen
+    data object Timetable : Screen
+    class Lesson(val first: Item, val old: Item?) : Screen {
+        var draft by mutableStateOf(first)
+        var days by mutableStateOf(setOf(first.start.dayOfWeek))
+    }
+    class Break(val first: Item, val old: Item?) : Screen { var draft by mutableStateOf(first) }
 }
 
-class Message(val text: String, val undo: (() -> Unit)? = null)
+class Message(val text: String, val action: String = "Undo", val undo: (() -> Unit)? = null)
 
 class CalendarModel(app: Application) : AndroidViewModel(app) {
     val store = (app as App).store
@@ -47,15 +55,20 @@ class CalendarModel(app: Application) : AndroidViewModel(app) {
         private set
     var query by mutableStateOf("")
 
-    val agenda: Agenda by derivedStateOf { Agenda(store.all.orEmpty(), store.calendars, today, store.country, store.holidayChanges) }
+    val agenda: Agenda by derivedStateOf { Agenda(store.everything, store.calendars, today, store.country, store.holidayChanges) }
 
     fun tick() { now = LocalDateTime.now() }
 
     /** Nach längerer Pause wieder heute, sonst steht man morgens noch im gestrigen Tag. */
     private var left: LocalDate? = null
-    fun stopped() { left = today }
+    fun stopped() {
+        left = today
+        unlocked = false
+        if (!prompting) asked = null
+    }
     fun started() {
         tick()
+        if (store.useContacts) store.refreshContacts()
         if (left != null && left != today && stack.isEmpty()) day = today
         left = null
     }
@@ -75,13 +88,114 @@ class CalendarModel(app: Application) : AndroidViewModel(app) {
     fun open(e: Entry) = open(if (e.item != null) Screen.Detail(e.item.id, e.day) else Screen.Free(e.holiday!!))
     fun back() { stack.removeLastOrNull() }
 
-    /** Aus einer Benachrichtigung. */
+    /** Vom Widget aus. Eine angefangene Eingabe geht dabei nicht verloren. */
+    fun fresh(work: () -> Unit) {
+        if (screen is Screen.Edit || screen is Screen.Lesson || screen is Screen.Break) return
+        stack.clear()
+        day = today
+        work()
+    }
+
+    /** Aus einer Benachrichtigung oder dem Widget. */
     fun openKey(key: String) {
         val item = store[key.substringBeforeLast('|')]?.takeIf { it.trashed == null } ?: return
+        if (screen is Screen.Edit || screen is Screen.Lesson || screen is Screen.Break) return
         val at = runCatching { LocalDate.parse(key.substringAfterLast('|')) }.getOrNull() ?: return
         stack.clear()
         day = at
         open(Screen.Detail(item.id, at))
+    }
+
+    // Sperren
+
+    /** Gilt für alles Gesperrte, bis man die App verlässt. */
+    var unlocked by mutableStateOf(false)
+        private set
+    /** Wartet auf Fingerabdruck oder PIN und läuft danach. */
+    var asking by mutableStateOf<(() -> Unit)?>(null)
+    private var prompting = false
+    private var asked: String? = null
+    /** Gesperrte Datei, die noch auf ihr Passwort wartet. */
+    var waiting by mutableStateOf<ByteArray?>(null)
+
+    /** Der gerade offene Eintrag, wenn er gesperrt ist. */
+    val lockedItem: Item? get() = when (val s = screen) { is Screen.Detail -> store[s.id]; is Screen.Edit -> s.old; else -> null }?.takeIf { it.locked }
+
+    fun askOnce(id: String) {
+        if (asked == id || prompting) return
+        asked = id
+        asking = {}
+    }
+
+    fun unlock(activity: Activity) {
+        val then = asking ?: return
+        asking = null
+        if (prompting) return
+        prompting = true
+        Unlock.ask(activity, "Unlock calendar") { ok, why ->
+            prompting = false
+            if (ok) { unlocked = true; then() } else if (why != null) message = Message(why)
+        }
+    }
+
+    /** Führt [work] sofort aus, oder erst nach dem Entsperren, wenn etwas davon gesperrt ist. */
+    fun guarded(list: List<Item>, work: () -> Unit) { if (!unlocked && list.any { it.locked }) asking = work else work() }
+
+    fun lock(list: List<Item>) {
+        if (!Unlock.phoneIsSecure(getApplication())) { message = Message("Set up a PIN or fingerprint in Android's settings first"); return }
+        val items = list.distinctBy { it.id }
+        val on = items.any { !it.locked }
+        // Vor dem Sperren zeigen, dass man selbst wieder hineinkommt.
+        val work = {
+            store.put(items.mapNotNull { store[it.id] }.map { it.copy(locked = on) })
+            clear()
+            message = if (on && store.backupFolder != null && store.secret == null) Message("Locked. Not in the backup until you set a password.", "Set up") { stack.clear(); open(Screen.Settings) }
+            else Message(if (on) "Locked" else "No longer locked")
+        }
+        if (unlocked) work() else asking = work
+    }
+
+    fun leaveLocked() { asked = null; stack.clear() }
+
+    // Stundenplan
+
+    val lessons: List<Item> get() = store.all.orEmpty().filter { it.kind == Kind.LESSON && it.trashed == null }
+    val breaks: List<Item> get() = store.all.orEmpty().filter { it.kind == Kind.BREAK && it.trashed == null }.sortedBy { it.day }
+
+    fun newLesson() {
+        val last = lessons.maxByOrNull { it.modified }
+        val weekday = last?.start?.dayOfWeek ?: java.time.DayOfWeek.MONDAY
+        val from = lessons.filter { it.start.dayOfWeek == weekday }.maxByOrNull { it.end.toLocalTime() }?.end?.toLocalTime()?.takeIf { it.hour < 22 } ?: java.time.LocalTime.of(7, 0)
+        val start = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(weekday)).atTime(from)
+        val cals = store.calendars.filter { !it.fixed }
+        val cal = last?.calendar ?: (cals.firstOrNull { it.id == "school" } ?: cals.firstOrNull())?.id ?: PERSONAL
+        open(Screen.Lesson(Item("", Kind.LESSON, "", start, start.plus(last?.length ?: java.time.Duration.ofMinutes(60)), calendar = cal, repeat = "weekly"), null))
+    }
+
+    fun saveLesson(s: Screen.Lesson) {
+        val span = term(lessons)
+        val d = s.draft.copy(title = s.draft.title.trim())
+        val from = s.old?.day?.let { minOf(it, span?.first ?: it) } ?: span?.first ?: today
+        // Eine geänderte Stunde behält ihre ausgelassenen Tage, solange der Wochentag gleich bleibt.
+        val home = s.old?.start?.dayOfWeek?.takeIf { it in s.days } ?: s.days.min()
+        val list = s.days.sorted().map { w ->
+            val old = s.old?.takeIf { w == home }
+            val same = old?.start?.dayOfWeek == w
+            d.copy(id = old?.id ?: newId(), skip = if (same) d.skip else emptySet()).onWeekday(w, if (same) old!!.day else from, span?.second ?: d.until)
+        }
+        back()
+        apply(list, "Saved")
+    }
+
+    /** Gilt für alle Stunden gemeinsam. */
+    fun setTerm(from: LocalDate, until: LocalDate?) = apply(lessons.map { it.onWeekday(it.start.dayOfWeek, from, until) }, "Changed")
+
+    fun newBreak() = open(Screen.Break(Item("", Kind.BREAK, "", today.atStartOfDay(), today.plusWeeks(1).atStartOfDay(), true, TIMETABLE), null))
+    fun saveBreak(s: Screen.Break) { back(); apply(listOf(s.draft.copy(id = s.old?.id ?: newId(), title = s.draft.title.trim()).clean()), "Saved") }
+    fun trashAll(list: List<Item>) {
+        if (screen !is Screen.Timetable) back()
+        store.trash(list.map { it.id })
+        message = Message("Moved to trash") { store.put(list) }
     }
 
     // Auswahl
@@ -90,7 +204,7 @@ class CalendarModel(app: Application) : AndroidViewModel(app) {
     fun clear() { if (selected.isNotEmpty()) selected = emptySet() }
     fun tap(e: Entry) {
         if (selected.isEmpty()) open(e)
-        else if (e.item != null) selected = if (e.key in selected) selected - e.key else selected + e.key
+        else if (e.pickable) selected = if (e.key in selected) selected - e.key else selected + e.key
     }
 
     /** Einträge zu den gewählten Schlüsseln. */
@@ -116,6 +230,8 @@ class CalendarModel(app: Application) : AndroidViewModel(app) {
 
     fun edit(id: String, day: LocalDate) {
         val old = store[id] ?: return
+        if (old.kind == Kind.LESSON) { open(Screen.Lesson(old, old)); return }
+        if (old.kind == Kind.BREAK) { open(Screen.Break(old, old)); return }
         val e = occurrence(old, day)
         // Bei Geburtstagen zählt das echte Datum mit dem Jahr, nicht der Tag in diesem Jahr.
         open(Screen.Edit(if (old.kind == Kind.BIRTHDAY) old else old.copy(start = e.start, end = e.end), old, if (old.kind == Kind.BIRTHDAY) old.day else day))
@@ -202,7 +318,10 @@ class CalendarModel(app: Application) : AndroidViewModel(app) {
 
     fun import(uri: Uri) {
         viewModelScope.launch {
-            message = Message(try { store.import(uri) } catch (e: Exception) { e.message ?: "This file can't be read" })
+            message = Message(try {
+                val data = store.read(uri)
+                try { store.import(data) } catch (_: WrongPassword) { waiting = data; return@launch }
+            } catch (e: Exception) { e.message ?: "This file can't be read" })
         }
     }
 

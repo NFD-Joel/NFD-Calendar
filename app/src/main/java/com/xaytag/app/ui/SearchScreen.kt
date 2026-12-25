@@ -24,10 +24,10 @@ fun SearchScreen(model: CalendarModel) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (model.query.isEmpty()) focus.requestFocus() }
     val words = model.query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
-    val all = model.store.all.orEmpty()
+    val all = model.store.everything
     val cals = model.store.calendars
     val (coming, past) = remember(all, words, cals, model.today) {
-        if (words.isEmpty()) emptyList<Entry>() to emptyList() else all.asSequence().filter { it.trashed == null }.filter { i ->
+        if (words.isEmpty()) emptyList<Entry>() to emptyList() else all.asSequence().filter { it.trashed == null && !it.locked }.filter { i ->
             val text = "${i.title} ${i.place} ${i.notes}".lowercase()
             words.all { it in text }
         }.mapNotNull { i ->
@@ -78,7 +78,7 @@ fun TrashScreen(model: CalendarModel) {
             if (list.isEmpty()) item { Text("The trash is empty", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(list, { it.id }) { i ->
                 val days = ((System.currentTimeMillis() - (i.trashed ?: 0)) / DAY_MS).toInt()
-                Card { Line(when (i.kind) { Kind.TASK -> R.drawable.check; Kind.BIRTHDAY -> R.drawable.cake; else -> R.drawable.day }, i.heading, listOf(dayText(i.day), if (days == 0) "deleted today" else "deleted ${plural(days, "day")} ago").joinToString(", "), onClick = { picked = i }) }
+                Card { Line(when (i.kind) { Kind.TASK -> R.drawable.check; Kind.BIRTHDAY -> R.drawable.cake; else -> R.drawable.day }, i.open, listOf(dayText(i.day), if (days == 0) "deleted today" else "deleted ${plural(days, "day")} ago").joinToString(", "), onClick = { picked = i }) }
             }
         }
         if (list.isNotEmpty()) Actions {
@@ -86,7 +86,7 @@ fun TrashScreen(model: CalendarModel) {
             Action(R.drawable.trash, "Empty trash", MaterialTheme.colorScheme.error) { empty = true }
         }
     }
-    picked?.let { i -> Choice(i.heading, listOf(true to "Restore", false to "Delete forever"), null, { picked = null }) { if (it) model.store.restore(listOf(i.id)) else gone = i } }
-    gone?.let { i -> ConfirmDialog("Delete forever?", "\"${i.heading}\" can't be restored.", "Delete", true, { gone = null }) { model.store.deleteForever(listOf(i.id)) } }
+    picked?.let { i -> Choice(i.open, listOf(true to "Restore", false to "Delete forever"), null, { picked = null }) { if (it) model.store.restore(listOf(i.id)) else gone = i } }
+    gone?.let { i -> ConfirmDialog("Delete forever?", "\"${i.open}\" can't be restored.", "Delete", true, { gone = null }) { model.store.deleteForever(listOf(i.id)) } }
     if (empty) ConfirmDialog("Empty trash?", "${plural(list.size, "entry", "entries")} can't be restored.", "Delete", true, { empty = false }) { model.store.deleteForever(list.map { it.id }) }
 }

@@ -1,5 +1,7 @@
 package com.xaytag.app.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.xaytag.app.R
 import com.xaytag.app.core.*
+import com.xaytag.app.data.Contacts
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
@@ -49,14 +52,15 @@ fun DetailScreen(model: CalendarModel, s: Screen.Detail) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp, 0.dp, 12.dp, 16.dp), Arrangement.spacedBy(10.dp)) {
             Card {
                 val hours = if (e.allDay) null else if (item.kind == Kind.TASK || e.end == e.start) clock(context, e.start) else if (e.end.toLocalDate() == e.day) "${clock(context, e.start)} to ${clock(context, e.end)}" else "From ${clock(context, e.start)}"
-                Line(R.drawable.clock, dayText(e.day), hours ?: if (item.kind == Kind.EVENT && e.lastDay == e.day) "All day" else if (e.lastDay > e.day) "until ${dayText(e.lastDay)}" else null)
+                Line(R.drawable.clock, dayText(e.day), hours ?: if (item.kind != Kind.BIRTHDAY && item.kind != Kind.TASK && e.lastDay == e.day) "All day" else if (e.lastDay > e.day) "until ${dayText(e.lastDay)}" else null)
                 if (!e.allDay && e.end.toLocalDate() > e.day) Line(null, dayText(e.end.toLocalDate()), "until ${clock(context, e.end)}")
                 if (item.kind == Kind.BIRTHDAY) Line(R.drawable.cake, e.age?.let { "Turns $it" } ?: "Birthday", if (item.day.year != NO_YEAR) "Born ${dayText(item.day)}" else null)
                 else if (item.repeats) Line(R.drawable.repeat, repeatName(item.repeat), item.until?.let { "Until ${dayText(it)}" })
                 if (item.remind.isNotEmpty()) Line(R.drawable.bell, remindName(item.remind[0], item.allDay), item.remind.drop(1).takeIf { it.isNotEmpty() }?.joinToString(", ") { remindName(it, item.allDay).lowercase() }?.let { "and $it" })
             }
-            if (item.kind == Kind.EVENT || item.place.isNotBlank()) Card {
-                model.store.calendars.firstOrNull { it.id == item.calendar }?.takeIf { item.kind == Kind.EVENT }?.let { Line(null, it.name, "Calendar", stroke = accent(model, it.color)) }
+            val dated = item.kind == Kind.EVENT || item.kind == Kind.LESSON
+            if (dated || item.place.isNotBlank()) Card {
+                model.store.calendars.firstOrNull { it.id == item.calendar }?.takeIf { dated }?.let { Line(null, it.name, "Calendar", stroke = accent(model, it.color)) }
                 if (item.place.isNotBlank()) Line(R.drawable.place, item.place)
             }
             if (item.notes.isNotBlank()) Card {
@@ -66,13 +70,13 @@ fun DetailScreen(model: CalendarModel, s: Screen.Detail) {
                 }
             }
         }
-        Actions {
+        if (item.contact) Actions { Action(R.drawable.edit, "Open contact") { try { context.startActivity(Intent(Intent.ACTION_VIEW, Contacts.uri(item.id))) } catch (_: ActivityNotFoundException) { model.message = Message("No contacts app found") } } }
+        else Actions {
             if (item.kind == Kind.TASK) Action(R.drawable.check, if (done != null) "Open" else "Done") { model.check(listOf(item.id to s.day)) }
             act.edit?.let { Action(R.drawable.edit, "Edit", onClick = it) }
-            if (item.kind != Kind.BIRTHDAY) {
-                Action(R.drawable.move, "Move", onClick = act.move)
-                Action(R.drawable.copy, "Copy", onClick = act.copy)
-            }
+            if (item.kind != Kind.BIRTHDAY && item.kind != Kind.BREAK) Action(R.drawable.move, "Move", onClick = act.move)
+            if (item.kind == Kind.EVENT || item.kind == Kind.LESSON) Action(R.drawable.copy, "Copy", onClick = act.copy)
+            if (item.kind != Kind.LESSON && item.kind != Kind.BREAK) Action(R.drawable.lock, if (item.locked) "Unlock" else "Lock") { model.lock(listOf(item)) }
             Action(R.drawable.trash, "Delete", colors.error, onClick = act.delete)
         }
     }

@@ -12,10 +12,13 @@ fun Item.shift(days: Long): Item = if (days == 0L) this else copy(
     skip = skip.mapTo(LinkedHashSet()) { it.plusDays(days) }, done = done.mapKeys { it.key.plusDays(days) },
 )
 
+/** Eine einzelne verschobene Stunde ist ein normaler Termin, so fällt sie im Kalender auch auf. */
+private fun Kind.alone() = if (this == Kind.LESSON) Kind.EVENT else this
+
 /** Dieser eine Termin als eigener Eintrag, mit neuer ID. */
 fun single(old: Item, day: LocalDate): Item {
     val e = occurrence(old, day)
-    return old.copy(id = newId(), start = e.start, end = e.end, repeat = "", until = null, skip = emptySet(), done = old.done.filterKeys { it == day }, rev = 0)
+    return old.copy(id = newId(), kind = old.kind.alone(), start = e.start, end = e.end, repeat = "", until = null, skip = emptySet(), done = old.done.filterKeys { it == day }, rev = 0)
 }
 
 /**
@@ -28,7 +31,7 @@ fun edit(old: Item, day: LocalDate, new: Item, scope: Scope): List<Item> {
     return when (scope) {
         Scope.ONE -> listOf(
             old.copy(skip = old.skip + day, done = old.done - day),
-            new.copy(id = newId(), repeat = "", until = null, skip = emptySet(), done = old.done[day]?.let { mapOf(new.day to it) }.orEmpty(), rev = 0).clean(),
+            new.copy(id = newId(), kind = new.kind.alone(), repeat = "", until = null, skip = emptySet(), done = old.done[day]?.let { mapOf(new.day to it) }.orEmpty(), rev = 0).clean(),
         )
         Scope.FOLLOWING -> {
             if (old.lastBefore(day) == null) return edit(old, day, new, Scope.ALL)

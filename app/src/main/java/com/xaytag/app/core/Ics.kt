@@ -70,6 +70,7 @@ fun toIcs(items: List<Item>, calendars: List<Cal>): String {
         if (i.skip.isNotEmpty()) line(if (i.allDay) "EXDATE;VALUE=DATE:" + i.skip.sorted().joinToString(",") { it.format(DAY) } else "EXDATE:" + i.skip.sorted().joinToString(",") { it.atTime(i.start.toLocalTime()).format(TIME) })
         if (i.kind == Kind.TASK && !i.repeats) line("STATUS:${if (i.done.isEmpty()) "NEEDS-ACTION" else "COMPLETED"}")
         line("X-NFD-KIND:${i.kind.name}"); line("X-NFD-CAL:${escape(i.calendar)}")
+        if (i.locked) line("X-NFD-LOCKED:1")
         if (i.repeats) line("X-NFD-REPEAT:${i.repeat}")
         if (i.done.isNotEmpty()) line("X-NFD-DONE:" + i.done.entries.sortedBy { it.key }.joinToString(",") { "${it.key.format(DAY)}-${it.value.format(DAY)}" })
         for (m in i.remind) {
@@ -183,7 +184,7 @@ fun fromIcs(text: String, zone: ZoneId, now: Long): Restored {
             repeat = repeat, until = last,
             skip = b.filter { it.name == "EXDATE" }.flatMap { l -> l.value.split(',').map { time(Line("EXDATE", l.params, it), zone).first.toLocalDate() } }.toSet(),
             remind = alarms.mapNotNull { before(it.value) }.map { if (allDay || kind == Kind.BIRTHDAY) it + MORNING else it }.filter { it in 0..525_600 },
-            done = done, created = stamp("CREATED"), modified = stamp("LAST-MODIFIED"),
+            done = done, created = stamp("CREATED"), modified = stamp("LAST-MODIFIED"), locked = text("X-NFD-LOCKED") == "1",
         ).clean()
     }
 
@@ -222,7 +223,7 @@ fun matchCalendars(items: List<Item>, restored: List<Cal>, now: List<Cal>): Pair
     val all = now.toMutableList()
     restored.forEach { r -> if (all.none { it.id == r.id }) all += r }
     val list = items.map { i ->
-        if (i.kind != Kind.EVENT || all.any { it.id == i.calendar }) return@map i
+        if (i.kind != Kind.EVENT && i.kind != Kind.LESSON || all.any { it.id == i.calendar }) return@map i
         val found = all.firstOrNull { !it.fixed && it.name.equals(i.calendar, true) }
             ?: Cal(newId(), i.calendar.take(60), COLORS[all.size % COLORS.size]).also { all += it }
         i.copy(calendar = found.id)

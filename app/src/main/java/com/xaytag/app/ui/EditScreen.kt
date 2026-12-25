@@ -155,13 +155,13 @@ fun EditScreen(model: CalendarModel, s: Screen.Edit) {
     if (ask) ScopeDialog("Change", 1, { ask = false }) { model.save(s, it) }
 }
 
-private fun dateText(d: LocalDate, year: Boolean): String {
+fun dateText(d: LocalDate, year: Boolean): String {
     val f = java.time.format.DateTimeFormatter.ofPattern(if (!year) "MMMM d" else if (d.year == LocalDate.now().year) "EEE, MMM d" else "EEE, MMM d, yyyy", java.util.Locale.ENGLISH)
     return d.format(f)
 }
 
 @Composable
-private fun When(icon: Int?, name: String, date: String, time: String?, onDate: () -> Unit, onTime: () -> Unit) = Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
+fun When(icon: Int?, name: String, date: String, time: String?, onDate: () -> Unit, onTime: () -> Unit) = Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.width(24.dp)) { if (icon != null) Icon(painterResource(icon), null, tint = colors.onSurfaceVariant) }
     Text(name, Modifier.weight(1f).padding(start = 16.dp), style = MaterialTheme.typography.titleMedium)
@@ -170,7 +170,7 @@ private fun When(icon: Int?, name: String, date: String, time: String?, onDate: 
 }
 
 @Composable
-private fun Field(value: String, hint: String, style: TextStyle = MaterialTheme.typography.bodyLarge, one: Boolean = true, modifier: Modifier = Modifier, icon: Int? = null, onChange: (String) -> Unit) = TextField(
+fun Field(value: String, hint: String, style: TextStyle = MaterialTheme.typography.bodyLarge, one: Boolean = true, modifier: Modifier = Modifier, icon: Int? = null, onChange: (String) -> Unit) = TextField(
     value, onChange, modifier.fillMaxWidth(), textStyle = style, placeholder = { Text(hint, style = style) }, singleLine = one, minLines = if (one) 1 else 3,
     leadingIcon = icon?.let { { Icon(painterResource(it), null, tint = MaterialTheme.colorScheme.onSurfaceVariant) } },
     keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = if (one) ImeAction.Done else ImeAction.Default),

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/row" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="46dp" android:layout_marginTop="4dp" android:background="@drawable/widget_card"
+    android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="9dp" android:paddingVertical="2dp">
+    <FrameLayout android:id="@+id/left" android:layout_width="wrap_content" android:layout_height="match_parent" android:minWidth="46dp">
+        <LinearLayout android:id="@+id/whenBox" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:orientation="vertical">
+            <TextView android:id="@+id/time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1"
+            android:textColor="@color/widget_text" android:textSize="13sp" android:textStyle="bold" />
+            <ImageView android:id="@+id/stroke" android:layout_width="18dp" android:layout_height="4dp" android:layout_marginTop="4dp" android:background="@drawable/stroke_grey" />
+        </LinearLayout>
+        <FrameLayout android:id="@+id/check" android:layout_width="38dp" android:layout_height="match_parent" android:contentDescription="Done" android:visibility="gone">
+            <ImageView android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="center_vertical" android:background="@drawable/widget_box" />
+        </FrameLayout>
+    </FrameLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/name" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1"
+            android:textColor="@color/widget_text" android:textSize="14sp" android:textStyle="bold" />
+        <TextView android:id="@+id/sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1"
+            android:textColor="@color/widget_muted" android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

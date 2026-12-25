@@ -1,5 +1,7 @@
 package com.xaytag.app.ui
 
+import android.app.Activity
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -15,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -24,6 +27,7 @@ import com.xaytag.app.R
 import com.xaytag.app.core.Item
 import com.xaytag.app.core.Kind
 import com.xaytag.app.core.Scope
+import com.xaytag.app.core.WrongPassword
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.delay
@@ -44,13 +48,22 @@ fun Root(model: CalendarModel) {
     val message = model.message
     LaunchedEffect(message) {
         if (message == null) return@LaunchedEffect
-        val result = snack.showSnackbar(message.text, if (message.undo != null) "Undo" else null, duration = SnackbarDuration.Short)
+        val result = snack.showSnackbar(message.text, message.action.takeIf { message.undo != null }, duration = SnackbarDuration.Short)
         if (result == SnackbarResult.ActionPerformed) message.undo?.invoke()
         if (model.message === message) model.message = null
     }
+    val activity = LocalContext.current as? Activity
+    LaunchedEffect(model.asking) { if (model.asking != null) activity?.let(model::unlock) }
+    // Gesperrtes erscheint nicht in der Übersicht der letzten Apps und lässt sich nicht abfotografieren.
+    val locked = model.lockedItem
+    DisposableEffect(locked != null) {
+        if (locked != null) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    val closed = locked != null && !model.unlocked
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-            when (val s = model.screen) {
+            if (closed) LockedScreen(model, locked!!) else when (val s = model.screen) {
                 null -> Home(model)
                 is Screen.Detail -> DetailScreen(model, s)
                 is Screen.Free -> HolidayScreen(model, s)
@@ -59,10 +72,18 @@ fun Root(model: CalendarModel) {
                 Screen.Trash -> TrashScreen(model)
                 Screen.Settings -> SettingsScreen(model)
                 Screen.Calendars -> CalendarsScreen(model)
+                Screen.Timetable -> TimetableScreen(model)
+                is Screen.Lesson -> LessonScreen(model, s)
+                is Screen.Break -> BreakScreen(model, s)
             }
         }
-        BackHandler(model.screen != null && model.screen !is Screen.Edit) { model.back() }
+        BackHandler(model.screen != null && (closed || model.screen !is Screen.Edit && model.screen !is Screen.Lesson && model.screen !is Screen.Break)) { if (closed) model.leaveLocked() else model.back() }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 76.dp))
+    }
+    model.waiting?.let { data ->
+        PasswordDialog("Locked events", "This file is encrypted. Enter the password you set for locked events.", "Restore", false, { model.waiting = null }) { p ->
+            try { model.message = Message(model.store.import(data, p)); null } catch (_: WrongPassword) { "Wrong password" } catch (e: Exception) { e.message ?: "This file can't be read" }
+        }
     }
 }
 
@@ -129,7 +150,7 @@ fun RowScope.HeaderButtons(model: CalendarModel, away: Boolean) {
     Box {
         IconButton({ menu = true }) { Icon(painterResource(R.drawable.menu), "Menu") }
         DropdownMenu(menu, { menu = false }) {
-            listOf("Calendars" to Screen.Calendars, "Trash" to Screen.Trash, "Settings" to Screen.Settings).forEach { (name, s) -> DropdownMenuItem({ Text(name) }, { menu = false; model.open(s) }) }
+            listOfNotNull(("Timetable" to Screen.Timetable).takeIf { model.store.free.timetable }, "Calendars" to Screen.Calendars, "Trash" to Screen.Trash, "Settings" to Screen.Settings).forEach { (name, s) -> DropdownMenuItem({ Text(name) }, { menu = false; model.open(s) }) }
         }
     }
 }
@@ -155,7 +176,8 @@ fun itemActions(model: CalendarModel, list: List<Pair<Item, LocalDate>>): ItemAc
         else PickDate(kept.minOf { it.second }, if (now == Ask.MOVE) "Move" else "Copy", ::end) { d -> val l = kept; if (now == Ask.MOVE) model.move(l, d, scope ?: Scope.ONE) else model.copy(l, d) }
     }
     val one = list.singleOrNull()
-    return ItemActions(one?.let { { model.edit(it.first.id, it.second) } }, { ask = Ask.MOVE }, { ask = Ask.COPY }, { ask = Ask.DELETE })
+    val items = list.map { it.first }
+    return ItemActions(one?.let { { model.edit(it.first.id, it.second) } }, { model.guarded(items) { ask = Ask.MOVE } }, { model.guarded(items) { ask = Ask.COPY } }, { model.guarded(items) { ask = Ask.DELETE } })
 }
 
 @Composable
@@ -172,11 +194,12 @@ private fun SelectionBar(model: CalendarModel) {
     Actions {
         Action(R.drawable.close, "${list.size} selected", colors.primary, onClick = model::clear)
         if (list.isNotEmpty() && list.all { it.first.kind == Kind.TASK }) Action(R.drawable.check, "Done") { model.check(list.map { it.first.id to it.second }) }
-        act.edit?.let { Action(R.drawable.edit, "Edit", onClick = it) }
-        if (list.none { it.first.kind == Kind.BIRTHDAY }) {
+        act.edit?.takeIf { list.none { it.first.kind == Kind.TASK } }?.let { Action(R.drawable.edit, "Edit", onClick = it) }
+        if (list.none { it.first.kind == Kind.BIRTHDAY || it.first.kind == Kind.BREAK }) {
             Action(R.drawable.move, "Move", onClick = act.move)
-            Action(R.drawable.copy, "Copy", onClick = act.copy)
+            if (list.none { it.first.kind == Kind.TASK }) Action(R.drawable.copy, "Copy", onClick = act.copy)
         }
+        if (list.none { it.first.kind == Kind.LESSON || it.first.kind == Kind.BREAK }) Action(R.drawable.lock, if (list.isNotEmpty() && list.all { it.first.locked }) "Unlock" else "Lock") { model.lock(list.map { it.first }) }
         Action(R.drawable.trash, "Delete", colors.error, onClick = act.delete)
     }
 }

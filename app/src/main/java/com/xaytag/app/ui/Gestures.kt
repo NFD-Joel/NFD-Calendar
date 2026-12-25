@@ -1,5 +1,6 @@
 package com.xaytag.app.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -12,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 
@@ -51,7 +53,7 @@ fun Modifier.pinch(onIn: (Offset) -> Unit, onOut: () -> Unit): Modifier {
 
 /** Wischen nach oben oder unten, einmal je Bewegung. Seitliches gehört dem Pager, außer [onSide] ist gesetzt. */
 @Composable
-fun Modifier.swipes(onUp: () -> Unit = {}, onDown: () -> Unit = {}, onSide: ((Int) -> Unit)? = null): Modifier {
+fun Modifier.swipes(onUp: () -> Unit = {}, onDown: () -> Unit = {}, onSide: ((Int) -> Unit)? = null, vertical: Boolean = true): Modifier {
     val up by rememberUpdatedState(onUp)
     val down by rememberUpdatedState(onDown)
     val side by rememberUpdatedState(onSide)
@@ -68,11 +70,40 @@ fun Modifier.swipes(onUp: () -> Unit = {}, onDown: () -> Unit = {}, onSide: ((In
                 if (!c.pressed || c.isConsumed) break
                 sum += c.positionChange()
                 if (mine == 0 && sum.getDistance() > viewConfiguration.touchSlop) {
-                    if (abs(sum.y) > abs(sum.x)) mine = 1 else if (side != null) mine = 2 else break
+                    if (abs(sum.y) > abs(sum.x)) { if (vertical) mine = 1 else break } else if (side != null) mine = 2 else break
                 }
                 if (mine != 0) c.consume()
                 if (mine == 1 && abs(sum.y) > far) { if (sum.y < 0) up() else down(); break }
                 if (mine == 2 && abs(sum.x) > far) { side?.invoke(if (sum.x < 0) 1 else -1); break }
+            }
+        }
+    }
+}
+
+/**
+ * Herunterziehen am oberen Ende führt hinaus. Der Finger muss neu ansetzen, wenn schon ganz nach oben gescrollt ist,
+ * sonst fiele man beim Scrollen hinaus. Schaut nur auf den Finger, denn das Dehnen am Rand schluckt je nach Handy einen Teil der Bewegung.
+ */
+@Composable
+fun Modifier.pullOut(scroll: ScrollState, onOut: () -> Unit): Modifier {
+    val out by rememberUpdatedState(onOut)
+    return pointerInput(scroll) {
+        val far = 44.dp.toPx()
+        val short = 14.dp.toPx()
+        val fast = 500.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(false, PointerEventPass.Initial)
+            if (scroll.value > 6.dp.toPx()) return@awaitEachGesture
+            val speed = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
+            while (true) {
+                val c = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                if (c.isConsumed) break
+                speed.addPosition(c.uptimeMillis, c.position)
+                val way = c.position - down.position
+                // Erst nach oben gescrollt oder zur Seite geblättert: diese Bewegung ist vergeben.
+                if (way.y < -viewConfiguration.touchSlop || abs(way.x) > viewConfiguration.touchSlop && abs(way.x) > way.y) break
+                if (way.y > far || !c.pressed && way.y > short && speed.calculateVelocity().y > fast) { c.consume(); out(); break }
+                if (!c.pressed) break
             }
         }
     }

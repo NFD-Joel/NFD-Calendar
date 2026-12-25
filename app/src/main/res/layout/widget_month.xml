@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_background"
+    android:clipToOutline="true" android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingVertical="10dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="4dp">
+        <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1"
+            android:textColor="@color/widget_text" android:textSize="20sp" android:textStyle="bold" android:layout_weight="1" />
+        <ImageView android:id="@+id/add" android:layout_width="36dp" android:layout_height="36dp" android:background="@drawable/widget_button" android:contentDescription="New" android:padding="7dp" android:src="@drawable/plus" />
+    </LinearLayout>
+    <ImageView android:id="@+id/grid" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="4dp" android:contentDescription="Month" android:scaleType="fitCenter" />
+</LinearLayout>

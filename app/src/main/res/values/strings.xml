@@ -1,0 +1,6 @@
+<resources>
+    <string name="widget_upcoming">Upcoming</string>
+    <string name="widget_upcoming_text">Your next events and tasks</string>
+    <string name="widget_month">Month</string>
+    <string name="widget_month_text">The month, with your next events when there is room</string>
+</resources>

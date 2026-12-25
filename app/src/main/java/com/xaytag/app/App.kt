@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Bundle
 import com.xaytag.app.data.Reminders
 import com.xaytag.app.data.Store
+import com.xaytag.app.data.Widgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -21,7 +22,7 @@ class App : Application(), Application.ActivityLifecycleCallbacks {
         super.onCreate()
         store = Store(this)
         reminders = Reminders(this, store)
-        store.onChanged = reminders::plan
+        store.onChanged = { reminders.plan(); Widgets.later(this) }
         CoroutineScope(Dispatchers.Main).launch {
             store.ready.await()
             reminders.fire()

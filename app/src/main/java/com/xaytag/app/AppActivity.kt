@@ -8,8 +8,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
 import com.xaytag.app.data.Reminders
+import com.xaytag.app.data.Widgets
 import com.xaytag.app.ui.CalendarModel
 import com.xaytag.app.ui.Root
+import com.xaytag.app.ui.View
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 class AppActivity : ComponentActivity() {
@@ -40,12 +43,17 @@ class AppActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent) {
-        if (intent.action != Reminders.OPEN) return
-        val key = intent.data?.schemeSpecificPart ?: return
+        val action = intent.action
+        if (action != Reminders.OPEN && action != Widgets.NEW && action != Widgets.SHOW) return
+        val key = intent.data?.schemeSpecificPart.orEmpty()
         intent.action = null
         lifecycleScope.launch {
             model.store.ready.await()
-            model.openKey(key)
+            when (action) {
+                Reminders.OPEN -> model.openKey(key)
+                Widgets.NEW -> model.fresh { model.new() }
+                else -> model.fresh { model.zoom(if (key.startsWith("month")) View.MONTH else View.DAY, runCatching { LocalDate.parse(key.substringAfterLast('|')) }.getOrDefault(model.today)) }
+            }
         }
     }
 }

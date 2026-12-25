@@ -19,7 +19,10 @@ data class Entry(
     val done: Boolean = false,
 ) {
     val key: String get() = if (item != null) "${item.id}|$day" else "holiday|${holiday!!.key}"
-    val title: String get() = item?.heading ?: holiday!!.name
+    val title: String get() = item?.open ?: holiday!!.name
+    /** Feiertage und Kontakte lassen sich nicht auswählen, denn sie gehören nicht der App. */
+    val pickable: Boolean get() = item != null && !item.contact
+    val lesson: Boolean get() = item?.kind == Kind.LESSON
     val task: Boolean get() = item?.kind == Kind.TASK
     val lastDay: LocalDate get() = if (allDay || end == start) end.toLocalDate() else end.minusNanos(1).toLocalDate()
     /** Wird an diesem Geburtstag so alt. */
@@ -32,12 +35,27 @@ fun occurrence(item: Item, day: LocalDate, color: String = ""): Entry {
     return Entry(item, null, day, start, end, item.allDay, color, done = day in item.done)
 }
 
+/** Tage ohne Stundenplan: Ferien und, wenn sie eingeschaltet sind, Feiertage. */
+class FreeDays(items: List<Item>, calendars: List<Cal>, private val country: String, private val changes: Map<String, LocalDate?>) {
+    private val breaks = items.filter { it.kind == Kind.BREAK && it.trashed == null }.map { it.day..it.end.toLocalDate() }
+    private val on = country.isNotEmpty() && calendars.any { it.id == HOLIDAYS && it.shown }
+    private val years = java.util.concurrent.ConcurrentHashMap<Int, Set<LocalDate>>()
+    val timetable = calendars.none { it.id == TIMETABLE && !it.shown }
+
+    operator fun contains(day: LocalDate): Boolean = breaks.any { day in it } ||
+        on && day in years.getOrPut(day.year) { holidays(country, LocalDate.of(day.year, 1, 1), LocalDate.of(day.year, 12, 31), changes).mapTo(HashSet()) { it.day } }
+
+    /** Findet dieser Termin nicht statt? */
+    fun drops(i: Item, day: LocalDate): Boolean = i.kind == Kind.LESSON && (!timetable || day in this)
+}
+
 /** Sucht für einen Zeitraum alles zusammen, was an jedem Tag steht. */
 class Agenda(
     private val items: List<Item>, calendars: List<Cal>, private val today: LocalDate,
     private val country: String, private val changes: Map<String, LocalDate?>,
 ) {
     private val shown = calendars.filter { it.shown }.associateBy { it.id }
+    private val free = FreeDays(items, calendars, country, changes)
     private val known = calendars.mapTo(HashSet()) { it.id }
 
     private fun visible(i: Item): Cal? = shown[i.calendar] ?: Cal(PERSONAL, "", "").takeIf { i.calendar !in known }
@@ -47,6 +65,7 @@ class Agenda(
 
     private fun entries(i: Item, from: LocalDate, to: LocalDate): List<Entry> {
         val color = (visible(i) ?: return emptyList()).color
+        if (i.kind == Kind.LESSON) return if (!free.timetable) emptyList() else i.days(from).takeWhile { it <= to }.filter { it !in free }.map { occurrence(i, it, color) }.toList()
         if (i.kind != Kind.TASK) {
             val extra = occurrence(i, i.day).let { ChronoUnit.DAYS.between(it.day, it.lastDay) }
             return i.days(from.minusDays(extra)).takeWhile { it <= to }.map { occurrence(i, it, color) }.toList()
@@ -65,10 +84,10 @@ class Agenda(
     }
 
     /** Jeder Tag mit seinen Einträgen. Mehrtägiges steht an jedem Tag, außer [once]. */
-    fun range(from: LocalDate, to: LocalDate, once: Boolean = false): Map<LocalDate, List<Entry>> =
-        collect(from, to, once).onEach { (day, list) -> if (list.size > 1) list.sortWith(order(day)) }
+    fun range(from: LocalDate, to: LocalDate, once: Boolean = false, lessons: Boolean = true): Map<LocalDate, List<Entry>> =
+        collect(from, to, once, lessons).onEach { (day, list) -> if (list.size > 1) list.sortWith(order(day)) }
 
-    private fun collect(from: LocalDate, to: LocalDate, once: Boolean): Map<LocalDate, MutableList<Entry>> {
+    private fun collect(from: LocalDate, to: LocalDate, once: Boolean, lessons: Boolean): Map<LocalDate, MutableList<Entry>> {
         val map = sortedMapOf<LocalDate, MutableList<Entry>>()
         fun put(day: LocalDate, e: Entry) { if (day in from..to) map.getOrPut(day) { ArrayList() } += e }
         shown[HOLIDAYS]?.let { cal ->
@@ -77,7 +96,7 @@ class Agenda(
             }
         }
         for (i in items) {
-            if (i.trashed != null) continue
+            if (i.trashed != null || !lessons && i.kind == Kind.LESSON) continue
             for (e in entries(i, from, to)) {
                 if (e.task) { put(placed(e), e); continue }
                 val first = maxOf(e.day, from)
@@ -97,9 +116,11 @@ class Agenda(
     /** Farben der Striche unter den Tageszahlen, höchstens drei. Grau steht für Aufgaben. */
     fun marks(from: LocalDate, to: LocalDate): Map<LocalDate, List<String>> =
         // Sortieren ist das Teuerste daran und nur nötig, wenn es mehrere Farben sind.
-        collect(from, to, false).mapValues { (day, l) ->
-            val colors = l.filter { !it.done }.mapTo(LinkedHashSet()) { it.color }
-            if (colors.size < 2) colors.toList() else l.filter { !it.done }.sortedWith(order(day)).map { it.color }.distinct().sortedBy { it.isEmpty() }.take(3)
+        // Der Stundenplan bekommt keine Striche, sonst wäre jeder Tag markiert. Ferien auch nicht.
+        collect(from, to, false, false).mapValues { (day, all) ->
+            val l = all.filter { !it.done && it.item?.kind != Kind.BREAK }
+            val colors = l.mapTo(LinkedHashSet()) { it.color }
+            if (colors.size < 2) colors.toList() else l.sortedWith(order(day)).map { it.color }.distinct().sortedBy { it.isEmpty() }.take(3)
         }.filterValues { it.isNotEmpty() }
 }
 
