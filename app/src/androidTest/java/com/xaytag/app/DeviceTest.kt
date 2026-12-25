@@ -305,7 +305,7 @@ class DeviceTest {
     }
 
     @Test fun timetable() {
-        launch(); tap("Menu"); tap("Timetable"); tap("Lesson")
+        launch(); tap("Menu"); tap("Weekly hours"); tap("Entry")
         device.wait(androidx.test.uiautomator.Until.findObject(By.clazz("android.widget.EditText")), 8000)
         inst.sendStringSync("Maths"); device.waitForIdle()
         for (w in java.time.DayOfWeek.entries.drop(1)) tap(w.getDisplayName(TextStyle.FULL, Locale.ENGLISH))

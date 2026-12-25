@@ -44,9 +44,9 @@ fun TimetableScreen(model: CalendarModel) {
     var pick by remember { mutableStateOf(0) }
     var clear by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        BackHeader("Timetable", "Repeats every week, off on holidays", model::back) { if (lessons.isNotEmpty()) TextButton({ clear = true }) { Text("Clear") } }
+        BackHeader("Weekly hours", "Repeats every week, off on holidays", model::back) { if (lessons.isNotEmpty()) TextButton({ clear = true }) { Text("Clear") } }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp, 0.dp, 12.dp, 16.dp)) {
-            if (lessons.isEmpty()) item { Text("Add your lessons or work hours. They appear on each day, but without strokes in the month, so your real events stand out.", Modifier.padding(8.dp), color = colors.onSurfaceVariant) }
+            if (lessons.isEmpty()) item { Text("Add your work or school hours. They appear on each day, but without strokes in the month, so your real events stand out.", Modifier.padding(8.dp), color = colors.onSurfaceVariant) }
             else item {
                 Card {
                     When(R.drawable.clock, "From", dateText(span!!.first, true), null, { pick = 1 }) {}
@@ -83,13 +83,13 @@ fun TimetableScreen(model: CalendarModel) {
             }
         }
         Actions {
-            Action(R.drawable.plus, "Lesson", colors.primary) { model.newLesson() }
+            Action(R.drawable.plus, "Entry", colors.primary) { model.newLesson() }
             Action(R.drawable.flag, "Break") { model.newBreak() }
         }
     }
     if (pick == 1 && span != null) PickDate(span.first, onDismiss = { pick = 0 }) { model.setTerm(it, span.second?.let { u -> maxOf(u, it) }) }
     if (pick == 2 && span != null) PickDate(span.second ?: span.first.plusMonths(6), onDismiss = { pick = 0 }) { model.setTerm(span.first, maxOf(it, span.first)) }
-    if (clear) ConfirmDialog("Clear the timetable?", "${plural(lessons.size, "lesson")} move to the trash. Breaks stay.", "Clear", true, { clear = false }) { model.trashAll(lessons) }
+    if (clear) ConfirmDialog("Clear all weekly hours?", "${plural(lessons.size, "entry", "entries")} move to the trash. Breaks stay.", "Clear", true, { clear = false }) { model.trashAll(lessons) }
 }
 
 @Composable
@@ -104,9 +104,9 @@ fun LessonScreen(model: CalendarModel, s: Screen.Lesson) {
     BackHandler { close() }
     LaunchedEffect(Unit) { if (s.old == null) title.requestFocus() }
     Column(Modifier.fillMaxSize().imePadding()) {
-        BackHeader(if (s.old == null) "New lesson" else "Edit lesson", null, ::close)
+        BackHeader(if (s.old == null) "New entry" else "Edit entry", null, ::close)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp, 0.dp, 12.dp, 16.dp), Arrangement.spacedBy(10.dp)) {
-            Card { Field(d.title, "Subject", MaterialTheme.typography.titleLarge, true, Modifier.focusRequester(title)) { s.draft = s.draft.copy(title = it) } }
+            Card { Field(d.title, "Title", MaterialTheme.typography.titleLarge, true, Modifier.focusRequester(title)) { s.draft = s.draft.copy(title = it) } }
             Row(Modifier.clip(RoundedCornerShape(18.dp)).background(colors.surfaceContainerLow).padding(4.dp), Arrangement.spacedBy(3.dp)) {
                 weekDays(model).forEach { w ->
                     val on = w in s.days
@@ -124,7 +124,7 @@ fun LessonScreen(model: CalendarModel, s: Screen.Lesson) {
             Card {
                 val c = model.store.calendars.firstOrNull { it.id == d.calendar } ?: model.store.calendars.first { !it.fixed }
                 Line(null, c.name, "Calendar", stroke = accent(model, c.color), onClick = { pick = 3 })
-                Field(d.place, "Room", icon = R.drawable.place) { s.draft = s.draft.copy(place = it) }
+                Field(d.place, "Place", icon = R.drawable.place) { s.draft = s.draft.copy(place = it) }
             }
             Card { Line(R.drawable.bell, d.remind.firstOrNull()?.let { remindName(it, false) } ?: "No reminder", onClick = { pick = 4 }) }
             Card { Field(d.notes, "Note", one = false, icon = R.drawable.text) { s.draft = s.draft.copy(notes = it) } }
@@ -153,9 +153,9 @@ fun BreakScreen(model: CalendarModel, s: Screen.Break) {
     var pick by remember { mutableStateOf(0) }
     BackHandler { model.back() }
     Column(Modifier.fillMaxSize().imePadding()) {
-        BackHeader(if (s.old == null) "New break" else "Edit break", "The timetable is off on these days", model::back)
+        BackHeader(if (s.old == null) "New break" else "Edit break", "Your weekly hours are off on these days", model::back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp, 0.dp, 12.dp, 16.dp), Arrangement.spacedBy(10.dp)) {
-            Card { Field(d.title, "Name, for example Winter break", MaterialTheme.typography.titleMedium) { s.draft = s.draft.copy(title = it) } }
+            Card { Field(d.title, "Name, for example Vacation", MaterialTheme.typography.titleMedium) { s.draft = s.draft.copy(title = it) } }
             Card {
                 When(R.drawable.clock, "First day", dateText(d.day, true), null, { pick = 1 }) {}
                 When(null, "Last day", dateText(d.end.toLocalDate(), true), null, { pick = 2 }) {}

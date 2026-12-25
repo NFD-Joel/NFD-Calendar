@@ -66,8 +66,8 @@ fun SettingsScreen(model: CalendarModel) {
             item { SectionTitle("Content") }
             item {
                 Card {
-                    Line(R.drawable.agenda, "Calendars", "Names, colors, and switches for tasks, birthdays, holidays and timetable", onClick = { model.open(Screen.Calendars) })
-                    if (store.free.timetable) Line(R.drawable.day, "Timetable", "Fixed lessons and work hours, with breaks", onClick = { model.open(Screen.Timetable) })
+                    Line(R.drawable.agenda, "Calendars", "Names, colors, and switches for tasks, birthdays, holidays and weekly hours", onClick = { model.open(Screen.Calendars) })
+                    if (store.free.timetable) Line(R.drawable.day, "Weekly hours", "Fixed hours for work or school, with breaks", onClick = { model.open(Screen.Timetable) })
                     val contacts = { on: Boolean -> if (!on || Contacts.allowed(context)) store.readContacts(on) else askContacts.launch(Manifest.permission.READ_CONTACTS) }
                     Line(R.drawable.cake, "Birthdays from contacts", if (store.useContacts && Contacts.allowed(context)) "${plural(store.contacts.size, "birthday")} found. Only read, never copied." else "Off", Modifier.toggleable(store.useContacts, role = Role.Switch, onValueChange = contacts)) { Switch(store.useContacts, null, Modifier.padding(start = 12.dp)) }
                     Line(R.drawable.flag, "Holidays", COUNTRIES.firstOrNull { it.first == store.country }?.second ?: "Off", onClick = { pick = Pref.COUNTRY })

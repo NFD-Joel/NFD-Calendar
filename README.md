@@ -7,7 +7,7 @@ Kalender für Android 11+ und GrapheneOS. Läuft ganz ohne Server, ohne Internet
 - Jahr, Monat, Tag und Liste. Hochwischen oder Reinzoomen führt tiefer hinein, Runterwischen oder Rauszoomen wieder heraus
 - Termine mit Wiederholung, mehreren Erinnerungen, Ort und Notiz. Bei Serien nur einen, alle folgenden oder alle ändern
 - Aufgaben zum Abhaken. Was offen bleibt, wandert auf heute
-- Stundenplan mit Ferien, fällt an Feiertagen aus
+- Feste Wochenzeiten für Arbeit oder Schule, fallen in Ferien und an Feiertagen aus
 - Geburtstage, auf Wunsch auch aus den Kontakten. Feiertage für 14 Länder. Alles einzeln abschaltbar
 - Einzelne Termine sperren: Fingerabdruck oder PIN des Handys, in der Sicherung nur verschlüsselt mit eigenem Passwort
 - Zwei Widgets: nächste Termine und Monat

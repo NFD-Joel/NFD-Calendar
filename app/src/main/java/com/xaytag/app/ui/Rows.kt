@@ -34,7 +34,7 @@ fun subText(model: CalendarModel, e: Entry, on: LocalDate): String {
     return when (item.kind) {
         Kind.BIRTHDAY -> "Birthday" + (e.age?.takeIf { !item.locked }?.let { ", turns $it" } ?: "") + if (item.contact) ", from contacts" else ""
         Kind.TASK -> if (e.late) "Since ${dayText(e.day, model.today)}" else if (item.locked) "" else item.place
-        Kind.BREAK -> if (e.lastDay > on) "No timetable until ${shortDay(e.lastDay)}" else "No timetable"
+        Kind.BREAK -> if (e.lastDay > on) "Weekly hours off until ${shortDay(e.lastDay)}" else "Weekly hours off"
         Kind.EVENT, Kind.LESSON -> {
             val until = when {
                 e.allDay || e.lastDay > on -> if (e.lastDay > on) "until ${shortDay(e.lastDay)}" else null
