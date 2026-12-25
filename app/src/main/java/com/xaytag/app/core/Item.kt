@@ -48,7 +48,7 @@ data class Item(
     val day: LocalDate get() = start.toLocalDate()
     val length: Duration get() = Duration.between(start, end)
     val repeats: Boolean get() = repeat.isNotEmpty()
-    val heading: String get() = title.ifBlank { when (kind) { Kind.TASK -> "Task"; Kind.BIRTHDAY -> "Birthday"; Kind.LESSON -> "Lesson"; Kind.BREAK -> "Break"; else -> "Event" } }
+    val heading: String get() = title.ifBlank { when (kind) { Kind.TASK -> "Task"; Kind.BIRTHDAY -> "Birthday"; Kind.LESSON -> "Weekly hours"; Kind.BREAK -> "Break"; else -> "Event" } }
     /** Was jeder sehen darf, in Listen, Benachrichtigungen und im Widget. */
     val open: String get() = if (!locked) heading else if (kind == Kind.TASK) "Locked task" else if (kind == Kind.BIRTHDAY) "Locked birthday" else "Locked event"
     /** Kommt aus den Kontakten des Handys und lässt sich nur dort ändern. */
@@ -87,5 +87,5 @@ val FIXED = setOf(TASKS, BIRTHDAYS, HOLIDAYS, TIMETABLE)
 
 val FIRST_CALENDARS = listOf(
     Cal(PERSONAL, "Personal", "violet"), Cal("work", "Work", "orange"), Cal("school", "School", "teal"),
-    Cal(TASKS, "Tasks", ""), Cal(BIRTHDAYS, "Birthdays", "yellow"), Cal(HOLIDAYS, "Holidays", "red"), Cal(TIMETABLE, "Timetable", ""),
+    Cal(TASKS, "Tasks", ""), Cal(BIRTHDAYS, "Birthdays", "yellow"), Cal(HOLIDAYS, "Holidays", "red"), Cal(TIMETABLE, "Weekly hours", ""),
 )

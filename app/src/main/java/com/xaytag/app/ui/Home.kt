@@ -150,7 +150,7 @@ fun RowScope.HeaderButtons(model: CalendarModel, away: Boolean) {
     Box {
         IconButton({ menu = true }) { Icon(painterResource(R.drawable.menu), "Menu") }
         DropdownMenu(menu, { menu = false }) {
-            listOfNotNull(("Timetable" to Screen.Timetable).takeIf { model.store.free.timetable }, "Calendars" to Screen.Calendars, "Trash" to Screen.Trash, "Settings" to Screen.Settings).forEach { (name, s) -> DropdownMenuItem({ Text(name) }, { menu = false; model.open(s) }) }
+            listOfNotNull(("Weekly hours" to Screen.Timetable).takeIf { model.store.free.timetable }, "Calendars" to Screen.Calendars, "Trash" to Screen.Trash, "Settings" to Screen.Settings).forEach { (name, s) -> DropdownMenuItem({ Text(name) }, { menu = false; model.open(s) }) }
         }
     }
 }

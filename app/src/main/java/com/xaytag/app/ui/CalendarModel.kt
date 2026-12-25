@@ -168,7 +168,7 @@ class CalendarModel(app: Application) : AndroidViewModel(app) {
         val from = lessons.filter { it.start.dayOfWeek == weekday }.maxByOrNull { it.end.toLocalTime() }?.end?.toLocalTime()?.takeIf { it.hour < 22 } ?: java.time.LocalTime.of(7, 0)
         val start = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(weekday)).atTime(from)
         val cals = store.calendars.filter { !it.fixed }
-        val cal = last?.calendar ?: (cals.firstOrNull { it.id == "school" } ?: cals.firstOrNull())?.id ?: PERSONAL
+        val cal = last?.calendar ?: (cals.firstOrNull { it.id == "work" } ?: cals.firstOrNull())?.id ?: PERSONAL
         open(Screen.Lesson(Item("", Kind.LESSON, "", start, start.plus(last?.length ?: java.time.Duration.ofMinutes(60)), calendar = cal, repeat = "weekly"), null))
     }
 

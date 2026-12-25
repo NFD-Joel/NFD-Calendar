@@ -73,8 +73,9 @@ class Store(private val context: Context, private val db: Database = Database(co
     init {
         scope.launch {
             val (items, cals) = withContext(disk) { db.items() to db.calendars() }
+            // Namen der festen Kalender kommen immer aus der App, sie können sich mit einer Version ändern.
             // Kommen später feste Kalender dazu, fehlen sie sonst in alten Datenbanken.
-            calendars = if (cals.isEmpty()) FIRST_CALENDARS else cals + FIRST_CALENDARS.filter { f -> f.fixed && cals.none { it.id == f.id } }
+            calendars = if (cals.isEmpty()) FIRST_CALENDARS else cals.map { c -> FIRST_CALENDARS.firstOrNull { it.fixed && it.id == c.id }?.let { c.copy(name = it.name) } ?: c } + FIRST_CALENDARS.filter { f -> f.fixed && cals.none { it.id == f.id } }
             all = items
             loadContacts()
             val old = System.currentTimeMillis() - trashDays * DAY_MS
