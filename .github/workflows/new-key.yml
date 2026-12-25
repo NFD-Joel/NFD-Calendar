@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write
 jobs:
   key:
     runs-on: ubuntu-latest
@@ -29,3 +30,7 @@ jobs:
           git add -f signing/release.p12
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Signaturschlüssel (verschlüsselt)"
           git push -q
+      # Ein Push aus einem Lauf startet keinen weiteren, deshalb hier von Hand.
+      - run: gh workflow run build.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

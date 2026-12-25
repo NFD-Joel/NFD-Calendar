@@ -1,0 +1,210 @@
+package com.xaytag.app.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.*
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.xaytag.app.App
+import com.xaytag.app.core.*
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.launch
+
+enum class View(val id: String, val label: String) { YEAR("year", "Year"), MONTH("month", "Month"), DAY("day", "Day"), LIST("list", "List") }
+
+sealed interface Screen {
+    /** Ein Termin, bei Serien genau dieser eine Tag. */
+    data class Detail(val id: String, val day: LocalDate) : Screen
+    data class Free(val holiday: Holiday) : Screen
+    class Edit(val first: Item, val old: Item?, val day: LocalDate) : Screen {
+        var draft by mutableStateOf(first)
+    }
+    data object Search : Screen
+    data object Trash : Screen
+    data object Settings : Screen
+    data object Calendars : Screen
+}
+
+class Message(val text: String, val undo: (() -> Unit)? = null)
+
+class CalendarModel(app: Application) : AndroidViewModel(app) {
+    val store = (app as App).store
+    var now: LocalDateTime by mutableStateOf(LocalDateTime.now())
+        private set
+    val today: LocalDate by derivedStateOf { now.toLocalDate() }
+
+    var view by mutableStateOf(View.entries.firstOrNull { it.id == if (store.startView == "last") store.lastView else store.startView } ?: View.MONTH)
+        private set
+    /** Der gewählte Tag. Alle Ansichten zeigen den Monat, das Jahr oder den Tag dazu. */
+    var day: LocalDate by mutableStateOf(LocalDate.now())
+    val stack = mutableStateListOf<Screen>()
+    val screen: Screen? get() = stack.lastOrNull()
+    var message by mutableStateOf<Message?>(null)
+    var selected by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var query by mutableStateOf("")
+
+    val agenda: Agenda by derivedStateOf { Agenda(store.all.orEmpty(), store.calendars, today, store.country, store.holidayChanges) }
+
+    fun tick() { now = LocalDateTime.now() }
+
+    /** Nach längerer Pause wieder heute, sonst steht man morgens noch im gestrigen Tag. */
+    private var left: LocalDate? = null
+    fun stopped() { left = today }
+    fun started() {
+        tick()
+        if (left != null && left != today && stack.isEmpty()) day = today
+        left = null
+    }
+
+    fun show(view: View) {
+        clear()
+        this.view = view
+        store.lastView = view.id
+    }
+
+    fun zoom(view: View, day: LocalDate = this.day) {
+        this.day = day
+        show(view)
+    }
+
+    fun open(s: Screen) { clear(); stack += s }
+    fun open(e: Entry) = open(if (e.item != null) Screen.Detail(e.item.id, e.day) else Screen.Free(e.holiday!!))
+    fun back() { stack.removeLastOrNull() }
+
+    /** Aus einer Benachrichtigung. */
+    fun openKey(key: String) {
+        val item = store[key.substringBeforeLast('|')]?.takeIf { it.trashed == null } ?: return
+        val at = runCatching { LocalDate.parse(key.substringAfterLast('|')) }.getOrNull() ?: return
+        stack.clear()
+        day = at
+        open(Screen.Detail(item.id, at))
+    }
+
+    // Auswahl
+
+    fun select(keys: Set<String>) { selected = keys }
+    fun clear() { if (selected.isNotEmpty()) selected = emptySet() }
+    fun tap(e: Entry) {
+        if (selected.isEmpty()) open(e)
+        else if (e.item != null) selected = if (e.key in selected) selected - e.key else selected + e.key
+    }
+
+    /** Einträge zu den gewählten Schlüsseln. */
+    fun picked(keys: Set<String> = selected): List<Pair<Item, LocalDate>> = keys.mapNotNull { k ->
+        store[k.substringBeforeLast('|')]?.let { it to LocalDate.parse(k.substringAfterLast('|')) }
+    }.sortedBy { it.second }
+
+    // Anlegen und ändern
+
+    fun new(at: LocalDateTime? = null, kind: Kind = Kind.EVENT) {
+        val start = at ?: if (day == today) now.truncatedTo(ChronoUnit.HOURS).plusHours(1).let { if (it.toLocalDate() == day) it else day.atTime(23, 0) } else day.atTime(9, 0)
+        val cals = store.calendars.filter { !it.fixed }
+        val first = Item("", kind, "", start, start.plusHours(1), calendar = (cals.firstOrNull { it.shown } ?: cals.firstOrNull())?.id ?: PERSONAL)
+        open(Screen.Edit(asKind(first, kind), null, start.toLocalDate()))
+    }
+
+    /** Wechselt im neuen Eintrag die Art und setzt passende Erinnerungen. */
+    fun asKind(i: Item, kind: Kind): Item {
+        val allDay = kind != Kind.EVENT
+        val remind = if (allDay) store.remindDay else store.remindTimed
+        return i.copy(kind = kind, allDay = allDay, repeat = if (kind == Kind.BIRTHDAY) "yearly" else "", until = null, remind = listOf(remind).filter { it >= 0 })
+    }
+
+    fun edit(id: String, day: LocalDate) {
+        val old = store[id] ?: return
+        val e = occurrence(old, day)
+        // Bei Geburtstagen zählt das echte Datum mit dem Jahr, nicht der Tag in diesem Jahr.
+        open(Screen.Edit(if (old.kind == Kind.BIRTHDAY) old else old.copy(start = e.start, end = e.end), old, if (old.kind == Kind.BIRTHDAY) old.day else day))
+    }
+
+    fun save(s: Screen.Edit, scope: Scope) {
+        val new = s.draft
+        val old = s.old
+        val list = if (old == null) listOf(new.copy(id = newId(), title = new.title.trim()).clean()) else edit(old, s.day, new.copy(title = new.title.trim()), scope)
+        // Der geöffnete Termin kann danach eine andere ID oder ein anderes Datum haben.
+        stack.clear()
+        apply(list, if (old == null) "Saved" else "Changed")
+        if (new.kind != Kind.BIRTHDAY) day = new.day
+    }
+
+    private fun apply(list: List<Item>, text: String) {
+        val before = list.mapNotNull { store[it.id] }
+        val added = list.map { it.id } - before.mapTo(HashSet()) { it.id }
+        store.put(list)
+        message = Message(text) { store.put(before); store.deleteForever(added) }
+    }
+
+    fun check(e: Entry) = check(listOf(e.item!!.id to e.day))
+    fun check(list: List<Pair<String, LocalDate>>) {
+        val done = list.any { (id, d) -> store[id]?.let { d !in it.done } == true }
+        val changed = LinkedHashMap<String, Item>()
+        for ((id, d) in list) {
+            val i = changed[id] ?: store[id] ?: continue
+            if (i.kind == Kind.TASK && (d in i.done) != done) changed[id] = toggle(i, d, today)
+        }
+        if (changed.isNotEmpty()) apply(changed.values.toList(), if (done) "Done" else "Open again")
+        clear()
+    }
+
+    fun delete(list: List<Pair<Item, LocalDate>>, scope: Scope) {
+        val keep = LinkedHashMap<String, Item>()
+        val trash = LinkedHashSet<String>()
+        for ((item, d) in list) {
+            if (item.id in trash) continue
+            val left = remove(keep[item.id] ?: item, d, scope)
+            if (left == null) { trash += item.id; keep -= item.id } else keep[item.id] = left
+        }
+        val before = (keep.keys + trash).mapNotNull { store[it] }
+        store.put(keep.values.toList())
+        store.trash(trash)
+        clear()
+        if (screen is Screen.Detail) back()
+        message = Message(if (trash.isEmpty()) "Deleted" else "Moved to trash") { store.put(before) }
+    }
+
+    /** Verschiebt alle um denselben Abstand, damit sie zueinander gleich bleiben. */
+    fun move(list: List<Pair<Item, LocalDate>>, to: LocalDate, scope: Scope) {
+        val days = ChronoUnit.DAYS.between(list.minOf { it.second }, to)
+        if (days == 0L) { clear(); return }
+        val now = LinkedHashMap<String, Item>()
+        for ((item, d) in list) {
+            val current = now[item.id] ?: item
+            val e = occurrence(current, d)
+            // Bei der ganzen Serie wird jede nur einmal verschoben.
+            if (scope != Scope.ONE && item.id in now) continue
+            edit(current, d, current.copy(start = e.start.plusDays(days), end = e.end.plusDays(days)), scope).forEach { now[it.id] = it }
+        }
+        clear()
+        if (screen is Screen.Detail) back()
+        day = to
+        apply(now.values.toList(), "Moved")
+    }
+
+    fun copy(list: List<Pair<Item, LocalDate>>, to: LocalDate) {
+        val days = ChronoUnit.DAYS.between(list.minOf { it.second }, to)
+        clear()
+        if (screen is Screen.Detail) back()
+        day = to
+        apply(list.map { (i, d) -> single(i, d).shift(days).copy(done = emptyMap(), created = 0).clean() }, "Copied")
+    }
+
+    fun moveHoliday(h: Holiday, to: LocalDate?) {
+        val before = store.holidayChanges
+        back()
+        store.changeHoliday(h, to)
+        if (to != null) day = to
+        message = Message(if (to == null) "Hidden" else "Moved") { store.saveHolidays(before) }
+    }
+
+    fun import(uri: Uri) {
+        viewModelScope.launch {
+            message = Message(try { store.import(uri) } catch (e: Exception) { e.message ?: "This file can't be read" })
+        }
+    }
+
+    fun month(): YearMonth = YearMonth.from(day)
+}

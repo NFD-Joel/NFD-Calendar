@@ -1,7 +1,13 @@
-<!-- Platzhalter: vier Kacheln im Stil der NFD-Apps, weiße Linien auf Blau. Motiv in der Mitte lassen, der Rand wird abgeschnitten. -->
+<!-- Linien wie in der App, auf einer ruhigen Fläche. Gleicher Stil bei allen NFD-Apps. Der Rand wird abgeschnitten. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round"
-        android:strokeLineJoin="round" android:pathData="M39,36h8a3,3 0 0 1 3,3v8a3,3 0 0 1 -3,3h-8a3,3 0 0 1 -3,-3v-8a3,3 0 0 1 3,-3zM61,36h8a3,3 0 0 1 3,3v8a3,3 0 0 1 -3,3h-8a3,3 0 0 1 -3,-3v-8a3,3 0 0 1 3,-3zM39,58h8a3,3 0 0 1 3,3v8a3,3 0 0 1 -3,3h-8a3,3 0 0 1 -3,-3v-8a3,3 0 0 1 3,-3zM61,58h8a3,3 0 0 1 3,3v8a3,3 0 0 1 -3,3h-8a3,3 0 0 1 -3,-3v-8a3,3 0 0 1 3,-3z" />
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.9" android:scaleY="0.9">
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="4.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M42,37h24a8,8 0 0 1 8,8v20a8,8 0 0 1 -8,8h-24a8,8 0 0 1 -8,-8v-20a8,8 0 0 1 8,-8z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="4.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M34,49.5h40M45,31.500v9M63,31.500v9" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="4.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M45,62h7" />
+    </group>
 </vector>

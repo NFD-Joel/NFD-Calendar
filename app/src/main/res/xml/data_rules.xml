@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Die Sicherung durch Android darf alles mitnehmen, nur nicht, welcher Wecker zuletzt geklingelt hat. -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="sharedpref" path="reminders.xml" /></cloud-backup>
+    <device-transfer><exclude domain="sharedpref" path="reminders.xml" /></device-transfer>
+</data-extraction-rules>
