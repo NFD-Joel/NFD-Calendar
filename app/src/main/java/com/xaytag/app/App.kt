@@ -3,6 +3,7 @@ package com.xaytag.app
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.xaytag.app.data.DaysProvider
 import com.xaytag.app.data.Reminders
 import com.xaytag.app.data.Store
 import com.xaytag.app.data.Widgets
@@ -22,7 +23,7 @@ class App : Application(), Application.ActivityLifecycleCallbacks {
         super.onCreate()
         store = Store(this)
         reminders = Reminders(this, store)
-        store.onChanged = { reminders.plan(); Widgets.later(this) }
+        store.onChanged = { reminders.plan(); Widgets.later(this); DaysProvider.changed(this) }
         CoroutineScope(Dispatchers.Main).launch {
             store.ready.await()
             reminders.fire()

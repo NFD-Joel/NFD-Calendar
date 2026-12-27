@@ -237,4 +237,20 @@ class CalendarTest {
         val list = listOf(lesson("Maths", "2027-05-03T07:00", "2027-06-30").copy(created = 1000, modified = 1000, remind = listOf(10)), Item("b", Kind.BREAK, "Winter", t("2027-06-01T00:00"), t("2027-06-12T00:00"), created = 1000, modified = 1000).clean())
         assertEquals(list, fromIcs(toIcs(list, FIRST_CALENDARS), ZoneId.of("UTC"), 0).items)
     }
+
+    /** Was NFD Clock erfährt. */
+    @Test fun daysForClock() {
+        val from = d("2026-12-27")
+        val items = listOf(
+            lesson("Work", "2026-12-21T07:00", "2027-12-31"), event("Dentist", "2026-12-30T06:15", "2026-12-30T07:00").copy(locked = true), event("Party", "2026-12-29T22:00", "2026-12-30T02:00"),
+            Item("v", Kind.BREAK, "Vacation", t("2027-01-04T00:00"), t("2027-01-08T00:00")).clean(), event("Trip", "2027-01-05T05:30", "2027-01-05T06:00"),
+            Item("t", Kind.TASK, "Task", t("2026-12-28T05:00"), t("2026-12-28T05:00")).clean(), Item("all", Kind.EVENT, "Fair", t("2026-12-31T00:00"), t("2026-12-31T00:00"), true).clean(),
+        )
+        val l = dayInfos(items, FIRST_CALENDARS, "PY", emptyMap(), from, 20).associateBy { it.day }
+        assertEquals(20, l.size)
+        assertEquals(DayInfo(d("2026-12-28"), false, 420), l[d("2026-12-28")]); assertEquals(375, l[d("2026-12-30")]!!.first)
+        assertNull(l[d("2026-12-31")]!!.first); assertTrue(l[d("2027-01-01")]!!.free)
+        // In den Ferien fällt die Arbeit weg, ein echter Termin nicht
+        assertEquals(DayInfo(d("2027-01-04"), true, null), l[d("2027-01-04")]); assertEquals(330, l[d("2027-01-05")]!!.first); assertEquals(DayInfo(d("2027-01-11"), false, 420), l[d("2027-01-11")])
+    }
 }

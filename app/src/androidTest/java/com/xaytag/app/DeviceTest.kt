@@ -106,6 +106,19 @@ class DeviceTest {
     private fun full(title: String, day: LocalDate, kind: Kind = Kind.EVENT, last: LocalDate = day) = Item(newId(), kind, title, day.atStartOfDay(), last.atStartOfDay(), true).clean()
     private fun items() = main { app.store.all!! }
 
+    /** Die Schnittstelle für NFD Clock gibt freie Tage und die erste Uhrzeit heraus, sonst nichts. */
+    @Test fun daysForClock() {
+        put(event("Secret meeting", today.plusDays(1), 6, 7), full("Vacation", today.plusDays(2), Kind.BREAK, today.plusDays(5)))
+        context.contentResolver.query(android.net.Uri.parse("content://com.xaytag.calendar.days/days"), null, null, null, null)!!.use { c ->
+            val rows = generateSequence { if (c.moveToNext()) c else null }.map { Triple(it.getString(0), it.getInt(1), it.getInt(2)) }.toList()
+            assertEquals(listOf("day", "free", "first"), c.columnNames.toList()); assertEquals(120, rows.size)
+            assertEquals("${today.plusDays(1)}", rows[1].first); assertEquals(360, rows[1].third); assertEquals(1, rows[3].second)
+        }
+        val p = context.packageManager.resolveContentProvider("com.xaytag.calendar.days", 0)!!
+        assertEquals("com.xaytag.calendar.permission.FREE_DAYS", p.readPermission)
+        assertEquals(android.content.pm.PermissionInfo.PROTECTION_DANGEROUS, context.packageManager.getPermissionInfo(p.readPermission, 0).protection)
+    }
+
     /** Alle Wege zwischen Jahr, Monat und Tag. */
     @Test fun gestures() {
         launch()

@@ -1,4 +1,6 @@
 <resources>
+    <string name="free_days">see your free days and when your first event starts</string>
+    <string name="free_days_text">Reads from NFD Calendar which days are free and at what time the first event starts. Names, places and notes stay hidden.</string>
     <string name="widget_upcoming">Upcoming</string>
     <string name="widget_upcoming_text">Your next events and tasks</string>
     <string name="widget_month">Month</string>
