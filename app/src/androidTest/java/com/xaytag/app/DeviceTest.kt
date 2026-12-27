@@ -10,6 +10,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
 import com.xaytag.app.core.*
 import com.xaytag.app.ui.dayText
 import java.io.File
@@ -105,6 +106,31 @@ class DeviceTest {
         Item(newId(), Kind.EVENT, title, day.atTime(from, 0), day.atTime(to, 0), calendar = cal, repeat = repeat).clean()
     private fun full(title: String, day: LocalDate, kind: Kind = Kind.EVENT, last: LocalDate = day) = Item(newId(), kind, title, day.atStartOfDay(), last.atStartOfDay(), true).clean()
     private fun items() = main { app.store.all!! }
+
+    /** Im Datumsdialog behält ein anderes Jahr Tag und Monat, auch wenn man vorher weitergeblättert hat. */
+    @Test fun yearKeepsTheDay() {
+        val next = today.plusYears(1)
+        val paged = next.plusMonths(1)
+        val later = next.withYear(paged.year + 1)
+        put(event("Next year", next, 10, 11), event("Later year", later, 10, 11))
+        main { app.store.startWith("day") }
+        launch()
+        fun title(d: LocalDate) = d.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + d.year
+        fun wait(what: String, by: androidx.test.uiautomator.BySelector): UiObject2 = device.wait(Until.findObject(by.pkg(context.packageName)), 8000) ?: throw AssertionError("$what nicht gefunden")
+        fun year(shown: LocalDate, to: Int) {
+            wait(title(shown), By.textContains(title(shown))).click()
+            wait("$to", By.textContains("$to")).click()
+            device.waitForIdle(); Thread.sleep(1200)
+        }
+        tap(weekday); year(today, next.year); shot("60-year"); tap("Go")
+        obj("Next year")
+        // Weitergeblättert: es gilt trotzdem der gewählte Tag
+        tap(next.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH))
+        wait("Weiter", By.descContains("next month")).click(); Thread.sleep(1200)
+        year(paged, later.year); shot("61-year-after-paging"); tap("Go")
+        obj("Later year")
+        main { app.store.startWith("month") }
+    }
 
     /** Die Schnittstelle für NFD Clock gibt freie Tage und die erste Uhrzeit heraus, sonst nichts. */
     @Test fun daysForClock() {

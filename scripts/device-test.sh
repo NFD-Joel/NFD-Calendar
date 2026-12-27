@@ -5,6 +5,10 @@ set -uo pipefail
 adb shell settings put global hide_error_dialogs 1
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# Immer gleiche Uhrzeit: Nachmittags scrollt der Tag zur Gegenwart, die Tests gehen vom Morgen aus.
+adb root; sleep 3; adb wait-for-device
+adb shell settings put global auto_time 0
+adb shell date "$(date +%m%d)0900$(date +%Y).00"
 adb logcat -c
 adb shell am instrument -w com.xaytag.calendar.test/androidx.test.runner.AndroidJUnitRunner | tee result.txt | sed 's/^/RESULT /'
 mkdir -p shots
