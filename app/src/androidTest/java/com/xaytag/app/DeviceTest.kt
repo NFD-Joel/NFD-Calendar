@@ -52,6 +52,8 @@ class DeviceTest {
 
     @Before fun setUp() {
         device.pressHome()
+        // Der Startbildschirm des Emulators hängt manchmal
+        device.wait(androidx.test.uiautomator.Until.findObject(By.pkg("android").text("Wait")), 1500)?.click()
         device.executeShellCommand("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
         waitFor("nicht geladen") { main { app.store.all } != null }
         main {
@@ -130,6 +132,20 @@ class DeviceTest {
         year(paged, later.year); shot("61-year-after-paging"); tap("Go")
         obj("Later year")
         main { app.store.startWith("month") }
+    }
+
+    /** Was Klaus und andere Apps vorschlagen, steht ausgefüllt da und wird erst mit Save gespeichert. */
+    @Test fun insertFromOtherApps() {
+        val at = today.plusDays(2).atTime(15, 30); fun ms(t: java.time.LocalDateTime) = t.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        fun send(i: Intent) = context.startActivity(i.setAction(Intent.ACTION_INSERT).setType("vnd.android.cursor.item/event").setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        launch(); send(Intent().putExtra("title", "Zahnarzt").putExtra("beginTime", ms(at)).putExtra("endTime", ms(at.plusHours(2))).putExtra("eventLocation", "Centro"))
+        obj("Zahnarzt"); shot("70-insert"); assertTrue(items().isEmpty()); tap("Save"); gone("Save")
+        items().single().let { assertEquals("Zahnarzt", it.title); assertEquals(at, it.start); assertEquals(at.plusHours(2), it.end); assertEquals("Centro", it.place); assertEquals(listOf(10), it.remind) }
+        send(Intent().putExtra("title", "Miete").putExtra("beginTime", ms(today.plusDays(1).atTime(8, 0))).putExtra("com.xaytag.TASK", true).putExtra("com.xaytag.REMIND", true))
+        obj("Miete"); shot("71-insert-task"); tap("Save"); gone("Save")
+        items().first { it.title == "Miete" }.let { assertEquals(Kind.TASK, it.kind); assertEquals(today.plusDays(1).atTime(8, 0), it.start); assertFalse(it.allDay); assertEquals(listOf(0), it.remind) }
+        send(Intent().putExtra("title", "Training").putExtra("beginTime", ms(at)).putExtra("rrule", "FREQ=WEEKLY;BYDAY=TU")); obj("Every week"); tap("Save"); gone("Save"); assertEquals("weekly", items().first { it.title == "Training" }.repeat)
+        send(Intent().putExtra("title", "Viaje").putExtra("beginTime", ms(at.toLocalDate().atStartOfDay())).putExtra("endTime", ms(at.toLocalDate().atTime(1, 0))).putExtra("allDay", true)); obj("Viaje"); tap("Save"); gone("Save"); items().first { it.title == "Viaje" }.let { assertTrue(it.allDay); assertEquals(it.start, it.end) }
     }
 
     /** Die Schnittstelle für NFD Clock gibt freie Tage und die erste Uhrzeit heraus, sonst nichts. */

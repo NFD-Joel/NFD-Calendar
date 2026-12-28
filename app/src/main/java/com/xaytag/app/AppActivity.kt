@@ -44,6 +44,12 @@ class AppActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         val action = intent.action
+        if (action == Intent.ACTION_INSERT) {
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+            intent.action = null
+            lifecycleScope.launch { model.store.ready.await(); model.insert(intent) }
+            return
+        }
         if (action != Reminders.OPEN && action != Widgets.NEW && action != Widgets.SHOW) return
         val key = intent.data?.schemeSpecificPart.orEmpty()
         intent.action = null
