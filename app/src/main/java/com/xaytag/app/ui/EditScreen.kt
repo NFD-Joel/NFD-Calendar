@@ -62,7 +62,7 @@ fun EditScreen(model: CalendarModel, s: Screen.Edit) {
         else save()
     }
     BackHandler { close() }
-    LaunchedEffect(Unit) { if (new) title.requestFocus() }
+    LaunchedEffect(Unit) { if (new && s.draft.title.isBlank()) title.requestFocus() }
 
     /** Verschiebt man den Beginn, wandert das Ende mit. */
     fun start(at: LocalDateTime) { s.draft = d.copy(start = at, end = at.plus(d.length)) }

@@ -221,10 +221,11 @@ class CalendarModel(app: Application) : AndroidViewModel(app) {
         open(Screen.Edit(asKind(first, kind), null, start.toLocalDate()))
     }
 
+    private var suggested: Item? = null
     /** Eine andere App schlägt einen Eintrag vor. Er öffnet sich ausgefüllt, der Nutzer speichert selbst. */
     fun insert(i: android.content.Intent) {
-        // Eine angefangene Eingabe nie wegwerfen
-        if (screen is Screen.Edit || screen is Screen.Lesson || screen is Screen.Break) { message = Message("Finish this entry first, then try again"); return }
+        // Eine angefangene Eingabe nie wegwerfen, einen unberührten Vorschlag schon
+        if ((screen as? Screen.Edit)?.let { it.draft != suggested && it.draft != it.first } == true || screen is Screen.Lesson || screen is Screen.Break) { message = Message("Finish this entry first, then try again"); return }
         val zone = java.time.ZoneId.systemDefault()
         fun time(key: String) = i.getLongExtra(key, -1).takeIf { it in 0..4_102_444_800_000 }?.let { java.time.Instant.ofEpochMilli(it) }
         fun text(key: String, max: Int) = i.getStringExtra(key).orEmpty().trim().take(max)
@@ -247,6 +248,7 @@ class CalendarModel(app: Application) : AndroidViewModel(app) {
             start = start, end = if (task) start else if (whole) maxOf(start, to?.let { if (from != null && it > from && it.toLocalTime() == java.time.LocalTime.MIDNIGHT) it.minusDays(1) else it }?.toLocalDate()?.atStartOfDay() ?: start) else to?.takeIf { it > start } ?: start.plusHours(1),
             allDay = whole, repeat = repeat, remind = remind,
         )
+        suggested = s.draft
         if (repeat == "weekly" && days.size > 1) message = Message("An entry repeats on one weekday. Add the other days separately.")
     }
 

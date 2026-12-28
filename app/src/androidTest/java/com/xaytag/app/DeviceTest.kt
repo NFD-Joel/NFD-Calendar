@@ -144,7 +144,7 @@ class DeviceTest {
         send(Intent().putExtra("title", "Miete").putExtra("beginTime", ms(today.plusDays(1).atTime(8, 0))).putExtra("com.xaytag.TASK", true).putExtra("com.xaytag.REMIND", true))
         obj("Miete"); shot("71-insert-task"); tap("Save"); gone("Save")
         items().first { it.title == "Miete" }.let { assertEquals(Kind.TASK, it.kind); assertEquals(today.plusDays(1).atTime(8, 0), it.start); assertFalse(it.allDay); assertEquals(listOf(0), it.remind) }
-        send(Intent().putExtra("title", "Training").putExtra("beginTime", ms(at)).putExtra("rrule", "FREQ=WEEKLY;BYDAY=TU")); obj("Every week"); tap("Save"); gone("Save"); assertEquals("weekly", items().first { it.title == "Training" }.repeat)
+        send(Intent().putExtra("title", "Training").putExtra("beginTime", ms(at)).putExtra("rrule", "FREQ=WEEKLY;BYDAY=TU")); obj("Every week"); send(Intent().putExtra("title", "Training 2").putExtra("beginTime", ms(at)).putExtra("rrule", "FREQ=WEEKLY;BYDAY=TU")); obj("Training 2"); tap("Save"); gone("Save"); assertEquals("weekly", items().first { it.title == "Training 2" }.repeat)
         send(Intent().putExtra("title", "Viaje").putExtra("beginTime", ms(at.toLocalDate().atStartOfDay())).putExtra("endTime", ms(at.toLocalDate().atTime(1, 0))).putExtra("allDay", true)); obj("Viaje"); tap("Save"); gone("Save"); items().first { it.title == "Viaje" }.let { assertTrue(it.allDay); assertEquals(it.start, it.end) }
     }
 
