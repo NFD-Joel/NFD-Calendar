@@ -2,7 +2,7 @@
 
 Kalender für Android 11+ und GrapheneOS. Läuft ganz ohne Server, ohne Internet und ohne Google-Dienste.
 
-**Stand:** 0.4, frühe Testversion. Richte gleich die Sicherung ein.
+**Stand:** 0.6, frühe Testversion. Richte gleich die Sicherung ein.
 
 - Jahr, Monat, Tag und Liste. Hochwischen oder Reinzoomen führt tiefer hinein, Runterwischen oder Rauszoomen wieder heraus
 - Termine mit Wiederholung, mehreren Erinnerungen, Ort und Notiz. Bei Serien nur einen, alle folgenden oder alle ändern

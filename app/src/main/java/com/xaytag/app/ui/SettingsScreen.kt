@@ -85,6 +85,8 @@ fun SettingsScreen(model: CalendarModel) {
                     Line(null, "All day", daily.firstOrNull { it.first == store.remindDay }?.second, onClick = { pick = Pref.DAY })
                 }
             }
+            item { SectionTitle("Quick settings tiles") }
+            item { TileList { model.message = Message(it) } }
             item { SectionTitle("Backup") }
             item {
                 Card {
