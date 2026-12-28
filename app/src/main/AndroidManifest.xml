@@ -19,6 +19,7 @@
         android:protectionLevel="dangerous" />
 
     <queries>
+        <package android:name="com.xaytag.voice" />
         <package android:name="com.xaytag.clock" />
     </queries>
 
@@ -290,5 +291,11 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- Klaus trägt hier direkt ein. Wer hereindarf, prüft data/Door.kt. -->
+        <provider
+            android:name="com.xaytag.app.data.KlausDoor"
+            android:authorities="com.xaytag.calendar.klaus"
+            android:exported="true" />
     </application>
 </manifest>

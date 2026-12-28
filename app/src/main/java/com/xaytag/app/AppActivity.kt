@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
+import com.xaytag.app.data.Door
 import com.xaytag.app.data.Reminders
 import com.xaytag.app.data.Widgets
 import com.xaytag.app.ui.CalendarModel
@@ -50,13 +51,13 @@ class AppActivity : ComponentActivity() {
             lifecycleScope.launch { model.store.ready.await(); model.insert(intent) }
             return
         }
-        if (action != Reminders.OPEN && action != Widgets.NEW && action != Widgets.SHOW) return
+        if (action != Reminders.OPEN && action != Door.SHOW && action != Widgets.NEW && action != Widgets.SHOW) return
         val key = intent.data?.schemeSpecificPart.orEmpty()
         intent.action = null
         lifecycleScope.launch {
             model.store.ready.await()
             when (action) {
-                Reminders.OPEN -> model.openKey(key)
+                Reminders.OPEN, Door.SHOW -> model.openKey(key)
                 Widgets.NEW -> model.fresh { model.new() }
                 else -> model.fresh { model.zoom(if (key.startsWith("month")) View.MONTH else View.DAY, runCatching { LocalDate.parse(key.substringAfterLast('|')) }.getOrDefault(model.today)) }
             }

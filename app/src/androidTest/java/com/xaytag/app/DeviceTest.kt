@@ -134,6 +134,24 @@ class DeviceTest {
         main { app.store.startWith("month") }
     }
 
+    private fun door(action: String?, extras: android.os.Bundle, method: String = "add") = context.contentResolver.call(android.net.Uri.parse("content://${context.packageName}.klaus"), method, action, extras)!!
+    private fun undoKlaus(r: android.os.Bundle) = door(null, android.os.Bundle().apply { putString("undo", r.getString("undo")) }, "undo")
+    private fun showKlaus(r: android.os.Bundle) = context.startActivity(Intent("com.xaytag.app.SHOW", android.net.Uri.fromParts("klaus", r.getString("id"), null)).setClassName(context.packageName, "com.xaytag.app.AppActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    /** Jede andere App wird abgewiesen, hier die Shell. */
+    private fun stranger(action: String): String = inst.uiAutomation.executeShellCommandRwe("content call --uri content://${context.packageName}.klaus --method add --arg $action --extra title:s:Fremd").let { p -> p[1].close(); android.os.ParcelFileDescriptor.AutoCloseInputStream(p[0]).use { it.readBytes() }; android.os.ParcelFileDescriptor.AutoCloseInputStream(p[2]).use { String(it.readBytes()) } }
+    @Test fun klausEntersDirectly() {
+        assertTrue("SecurityException" in stranger("android.intent.action.INSERT")); assertTrue(items().isEmpty())
+        val at = today.plusDays(1).atTime(15, 0); fun ms(t: java.time.LocalDateTime) = t.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val r = door(Intent.ACTION_INSERT, android.os.Bundle().apply { putString("title", "Zahnarzt"); putLong("beginTime", ms(at)); putLong("endTime", ms(at.plusHours(1))) })
+        assertEquals("Zahnarzt", r.getString("title")); assertTrue(r.getString("text")!!, r.getString("text")!!.startsWith("Tomorrow, ")); assertEquals(at, items().single().start)
+        showKlaus(r); obj("Zahnarzt"); shot("72-klaus-gezeigt"); undoKlaus(r); assertTrue(items().single().trashed != null)
+        // Zwei Wochentage werden zwei Serien
+        val w = door(Intent.ACTION_INSERT, android.os.Bundle().apply { putString("title", "Training"); putLong("beginTime", ms(at)); putString("rrule", "FREQ=WEEKLY;BYDAY=TU,TH") }); val two = items().filter { it.title == "Training" }
+        assertEquals(setOf(java.time.DayOfWeek.TUESDAY, java.time.DayOfWeek.THURSDAY), two.map { it.start.dayOfWeek }.toSet()); assertTrue(two.all { it.repeat == "weekly" && it.start >= at }); assertTrue(w.getString("text")!!, w.getString("text")!!.endsWith("Tue, Thu") || w.getString("text")!!.endsWith("Thu, Tue"))
+        // Ohne Titel fragt er lieber nach
+        assertNull(door(Intent.ACTION_INSERT, android.os.Bundle()).getString("id"))
+    }
+
     /** Was Klaus und andere Apps vorschlagen, steht ausgefüllt da und wird erst mit Save gespeichert. */
     @Test fun insertFromOtherApps() {
         val at = today.plusDays(2).atTime(15, 30); fun ms(t: java.time.LocalDateTime) = t.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()

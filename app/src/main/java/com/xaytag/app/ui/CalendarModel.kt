@@ -226,30 +226,14 @@ class CalendarModel(app: Application) : AndroidViewModel(app) {
     fun insert(i: android.content.Intent) {
         // Eine angefangene Eingabe nie wegwerfen, einen unberührten Vorschlag schon
         if ((screen as? Screen.Edit)?.let { it.draft != suggested && it.draft != it.first } == true || screen is Screen.Lesson || screen is Screen.Break) { message = Message("Finish this entry first, then try again"); return }
-        val zone = java.time.ZoneId.systemDefault()
-        fun time(key: String) = i.getLongExtra(key, -1).takeIf { it in 0..4_102_444_800_000 }?.let { java.time.Instant.ofEpochMilli(it) }
-        fun text(key: String, max: Int) = i.getStringExtra(key).orEmpty().trim().take(max)
-        val allDay = i.getBooleanExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, false)
-        val task = i.getBooleanExtra("com.xaytag.TASK", false)
-        val from = time(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME)?.atZone(zone)?.toLocalDateTime()
-        val to = time(android.provider.CalendarContract.EXTRA_EVENT_END_TIME)?.atZone(zone)?.toLocalDateTime()
+        val (item, days) = com.xaytag.app.data.suggest(i, store, now)
         stack.clear(); message = null
-        day = from?.toLocalDate() ?: today
-        new(from, if (task) Kind.TASK else Kind.EVENT)
+        day = item.start.toLocalDate()
+        new(item.start, item.kind)
         val s = screen as? Screen.Edit ?: return
-        val rule = i.getStringExtra(android.provider.CalendarContract.Events.RRULE).orEmpty().split(';').associate { it.substringBefore('=') to it.substringAfter('=', "") }
-        val days = rule["BYDAY"].orEmpty().split(',').filter { it.isNotEmpty() }
-        val repeat = when (rule["FREQ"]) { "DAILY" -> "daily"; "WEEKLY" -> if (days.toSet() == setOf("MO", "TU", "WE", "TH", "FR")) "weekdays" else "weekly"; "MONTHLY" -> "monthly"; "YEARLY" -> "yearly"; else -> "" }
-        val whole = allDay || task && from == null
-        val remind = if (i.getBooleanExtra("com.xaytag.REMIND", false)) listOf(0) else listOf(if (whole) store.remindDay else store.remindTimed).filter { it >= 0 }
-        val start = if (whole) s.draft.day.atStartOfDay() else s.draft.start
-        s.draft = s.draft.copy(
-            title = text(android.provider.CalendarContract.Events.TITLE, 300), place = text(android.provider.CalendarContract.Events.EVENT_LOCATION, 300), notes = text(android.provider.CalendarContract.Events.DESCRIPTION, 5000),
-            start = start, end = if (task) start else if (whole) maxOf(start, to?.let { if (from != null && it > from && it.toLocalTime() == java.time.LocalTime.MIDNIGHT) it.minusDays(1) else it }?.toLocalDate()?.atStartOfDay() ?: start) else to?.takeIf { it > start } ?: start.plusHours(1),
-            allDay = whole, repeat = repeat, remind = remind,
-        )
+        s.draft = item
         suggested = s.draft
-        if (repeat == "weekly" && days.size > 1) message = Message("An entry repeats on one weekday. Add the other days separately.")
+        if (days.size > 1) message = Message("An entry repeats on one weekday. Add the other days separately.")
     }
 
     /** Wechselt im neuen Eintrag die Art und setzt passende Erinnerungen. */
